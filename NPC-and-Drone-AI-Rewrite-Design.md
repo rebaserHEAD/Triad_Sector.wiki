@@ -95,6 +95,23 @@ Contrast with today: a single drone's definition is spread across `ai.yml`, `spe
 
 `Debug/` ships in the first phase, not last. People stop fearing machinery they can see into: per-NPC plan trace, current key values, and why the last plan failed, inspectable in-game.
 
+## Threading model
+
+Every AI stage follows one contract: **gather (main, cheap) → compute (parallel, pure) → apply (main, ordered)**. The main-thread slices are thin bookends; the fat middle fans out to the thread pool.
+
+What computes in parallel, per agent:
+
+- **Planning:** snapshot in, plan out. Pure function of the snapshot.
+- **Steering:** the avoidance solve (sector fan, rotation, intercept heading) over already-gathered obstacle candidates, returning a thrust input.
+- **Gunnery:** per-cannon intercept solves over gathered cannon transforms and target kinematics.
+- **Sensors:** scoring and filtering over gathered candidate lists.
+
+What stays on the main thread, always: broadphase and lookup queries, raycasts/LOS, all world writes, all event raising.
+
+The module contract is what makes this safe permanently: the snapshot type has no write methods, so compute-stage code physically cannot touch the live world from a worker thread; single-writer keys and per-agent state isolation mean no cross-agent races by construction. Tier isolation adds another axis: Director, squads, and agents plan against separate blackboards and parallelize against each other.
+
+> **Important:** three constraints govern this. (1) The thread pool is shared with physics broadphase and PVS, which already saturate cores in their phases; parallel AI wins only if it schedules into the gaps. Measure during the Phase 1 spike, don't assume. (2) Skip before you parallelize: continuation conditions and sensor time-slicing eliminate work, parallelism only spreads what's left. (3) Integration tests force single-threaded execution and will never catch a race; the deliberate parallel stress test in Phase 1 verification is the only pre-production place races can surface.
+
 ## Replan policy
 
 The inherited planner replans on a fixed cadence, re-decomposes the whole tree, and has no working early-out. The replacement policy, taken from shipped systems (see Prior art):
