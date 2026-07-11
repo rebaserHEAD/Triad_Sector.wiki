@@ -112,6 +112,16 @@ The module contract is what makes this safe permanently: the snapshot type has n
 
 > **Important:** three constraints govern this. (1) The thread pool is shared with physics broadphase and PVS, which already saturate cores in their phases; parallel AI wins only if it schedules into the gaps. Measure during the Phase 1 spike, don't assume. (2) Skip before you parallelize: continuation conditions and sensor time-slicing eliminate work, parallelism only spreads what's left. (3) Integration tests force single-threaded execution and will never catch a race; the deliberate parallel stress test in Phase 1 verification is the only pre-production place races can surface.
 
+### Threading is invisible from the module layer
+
+Contributors never write threading code; the scheduler owns all of it. Three surfaces keep it that way:
+
+- **Pure stage functions.** A sensor or solver is snapshot in, result out. No parallel primitives, no thread decisions, and no system injection into compute-stage code; only actuators receive real systems. The stage signature is the threading contract, enforced by the compiler.
+- **Declared inputs, not gather code.** Sensors declare what they need ("candidates with component X within range R", "LOS to my candidates") and the framework's gather phase fulfills the requests on the main thread. This is the Killzone 3 request-primitive pattern, and it lets the framework batch and dedupe queries across agents: thirty drones wanting nearby grids share one spatial query result, not thirty broadphase scans.
+- **System-level knobs only.** A global `ai.parallel` kill switch (serial fallback, same results on one thread — the debugging and race-bisection mode), per-stage toggles, and a minimum batch size. Nothing threading-related is ever authored per-behavior in YAML.
+
+The one place expertise can't be abstracted away: a genuinely new world-query type needs a new gather provider written framework-side by someone who understands the main-thread boundary. That cost is per query type, not per behavior, and it is the right place for the knowledge to live.
+
 ## Replan policy
 
 The inherited planner replans on a fixed cadence, re-decomposes the whole tree, and has no working early-out. The replacement policy, taken from shipped systems (see Prior art):
