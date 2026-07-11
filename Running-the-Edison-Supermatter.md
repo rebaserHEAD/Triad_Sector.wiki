@@ -81,6 +81,26 @@ Practical settings:
 
 > **Note:** a hot crystal raises chamber pressure without adding moles. A pressure climb at constant mole count is a temperature problem, so fix the cooling, not the vents.
 
+## Setting up the chamber air alarm
+
+The chamber's air alarm is the fastest way to run the vents and scrubbers as one system, and the scrubbers are your waste-harvest intake: everything they pull goes into the waste net, through the filter array, and into canisters.
+
+**Vents (cold gas in):**
+
+- Direction: releasing, pressure check on external bound.
+- External bound: your sweet-spot target from the table above (for a 150 K freezer loop, around 300 kPa). The vents then hold the chamber at that pressure automatically as the crystal consumes gas.
+
+**Scrubbers (waste out):**
+
+- Standard N2 build: scrub **plasma, oxygen, water vapor, and CO2**. Leave nitrogen unselected, that is your coolant. Plasma and O2 are the crystal's waste products, and scrubbing them is the harvest.
+- CO2 power build: deselect CO2, or the scrubbers will eat your powerloss inhibitor as fast as you inject it.
+- N2O, Frezon, or ammonia builds: deselect your working gas for the same reason.
+- Raise the volume rate from the 200 L/s default if waste accumulates at high power, and use wide net if the scrubber sits a tile off the chamber.
+
+**Sensor thresholds:** set the temperature warning just under your damage limit (for a stock mix, around 310 K) so the alarm sounds before the crystal starts taking heat damage, not after.
+
+> **Important: turn Auto Mode off on every alarm on the plant's network.** When any air alarm with Auto Mode enabled trips a threshold, it broadcasts the Filtering preset to **every vent and scrubber on the device network** and forces every other alarm through the same mode change, regardless of their own settings. The preset re-stamps everything: vent bounds back to 101 kPa, scrubber rate back to 200 L/s, and the scrub list back to default, which scrubs CO2, N2O, Frezon, and ammonia. A standard N2 build shrugs this off. An exotic build loses its coolant or fuel to its own scrubbers, and the first you hear of it is the temperature alarm. Disabling Auto Mode on just the chamber alarm is not enough; the broadcast reaches the chamber's devices from any alarm on the network. This is upstream behavior, not a plant quirk: the mode buttons are recipes, not toggles, and any deliberate mode press also re-stamps every device, so re-apply your custom settings after using one.
+
 ## Harvesting electricity
 
 Radiation and heat are the two convertible outputs.
