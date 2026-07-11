@@ -153,6 +153,14 @@ Each of these stands alone and none is wasted if the rewrite stalls:
 
 Spike first: prove snapshot gather (especially LOS) scales. If it does, build Core/ + Sensors/ and migrate the ship archetypes. Verification is the plan benchmark (main-thread time and allocations), a deliberate parallel stress test (integration tests force single-threaded execution and will never catch races), and two-client in-game checks.
 
+**Migration ladder.** Three rungs, each adding exactly one module:
+
+1. **Player autopilot.** The degenerate case: one blackboard key, no sensors, no guns, one behavior. Proves the pipeline end-to-end (typed key → planner → behavior → steering actuator) with a built-in QA harness: a human clicks the destination and watches. Proves the plumbing, not the planner. Player-facing, so rung one ships behind observation with the per-entity fallback ready.
+2. **Rammer.** Adds the first sensor (target acquisition) and continuation conditions. Still no guns.
+3. **MPulsar / Medusa.** Adds gunnery and the full combat loop: replan policy, MTR, IFF, the works.
+
+> **Important:** the autopilot port must preserve the console-vs-core `ManageDampening` gate (regression #4064): only NPC cores auto-manage inertia dampening, never player consoles, or autopilot stomps the pilot's Drive/Cruise/Park selection every tick. This constraint becomes a golden test in rung one.
+
 ### Phase 2 — orchestration tiers
 
 Director/Commander/Squad/Agent on top of a proven core, plus the first coordinated encounter built on it.
