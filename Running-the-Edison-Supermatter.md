@@ -147,9 +147,9 @@ Radiation and heat are the two convertible outputs.
 
 **The TEG.** The plant's thermoelectric generator is fully assembled with both circulators, and it lives in the **north hall**, not at the chamber: it sits right next to the energy-to-plasma converter, with the plant's second radiator bank behind it as the cold side. The as-built intent is a pairing: the converter's 5,273 K plasma feeds the hot circulator, the north radiators chill the cold loop, and the temperature difference generates. You can also extend the chamber's hot waste line north as an alternative hot feed. Either way, the bigger the temperature difference, the more it generates.
 
-**Selling it.** Route generation into the SMES bank, then the substation, then feed the **Power Transmission Point**. It draws a default 100 kW (right-click for the power draw knob) and deposits spesos into the plant's sector account every 20 seconds, scaled by the average power you actually delivered over that window. Returns diminish logarithmically: doubling the feed does not double the payout, so find the knee where your surplus is best spent on the other two products instead.
+**Selling it.** Route generation into the SMES bank, then the substation, then feed the **Power Transmission Point**. It draws a default 100 kW (right-click for the power draw knob) and deposits Credits into the plant's sector account every 20 seconds, scaled by the average power you actually delivered over that window. Returns diminish logarithmically: doubling the feed does not double the payout, so find the knee where your surplus is best spent on the other two products instead.
 
-> **Note:** the transmission point's payouts land in the shared Colonial (Frontier) sector account. The Plant Manager tracks income on the SpesoFlow PDA app and pays crew from the station administration terminal in the office.
+> **Note:** the transmission point's payouts land in the shared Colonial (Frontier) sector account. The Plant Manager tracks income on the CreditFlow Lite PDA app and pays crew from the station administration terminal in the office.
 
 ## Harvesting gases
 
@@ -163,7 +163,7 @@ Radiation and heat are the two convertible outputs.
 
 The **anti-matter fabricator** converts plasteel plus 6 GJ of energy into one AME fuel jar. At its default 100 kW draw that is glacial; give it megawatts once the SMES bank is healthy. Load plasteel, set the draw knob, and collect jars from the output slot. The material light tells you when it is starved.
 
-Jars are the plant's premium product: every AME-powered ship in the sector needs them, and the fabricator turns surplus generation into inventory instead of diminishing-returns speso trickle.
+Jars are the plant's premium product: every AME-powered ship in the sector needs them, and the fabricator turns surplus generation into inventory instead of diminishing-returns credit trickle.
 
 ## Pushing it harder: CO2 and the power ladder
 
