@@ -46,7 +46,7 @@ Modifiers apply per gas as a fraction of the absorbed mix. Transmit raises radia
 
 ## Cold start procedure
 
-The plant ships with everything you need: an emitter, large O2 and N2 miners, freezer and heater thermomachines, filter and mixer plumbing, three radiation collectors, a TEG (one circulator assembled, you build the second), basic and advanced SMES units, a substation, and the three product machines.
+The plant ships with everything you need: three emitters aimed at the crystal, large O2 and N2 miners, freezer and heater thermomachines, filter plumbing, fifteen radiation collectors (six ringing the chamber, twelve with full plasma tanks), a complete TEG, a 20+ segment space radiator array, basic and advanced SMES units, a substation, and the three product machines.
 
 1. **Seal the chamber.** Check every tile of the crystal chamber for breaches first. If any of the 9 tiles around the crystal is space, a powered crystal takes escalating damage (up to 2 per tick).
 2. **Fill with nitrogen.** Run the N2 miner line into the chamber until you have a comfortable atmosphere. A pure N2 start keeps the waste heat multiplier at its 0.5 floor.
@@ -101,13 +101,53 @@ The chamber's air alarm is the fastest way to run the vents and scrubbers as one
 
 > **Important: turn Auto Mode off on every alarm on the plant's network.** When any air alarm with Auto Mode enabled trips a threshold, it broadcasts the Filtering preset to **every vent and scrubber on the device network** and forces every other alarm through the same mode change, regardless of their own settings. The preset re-stamps everything: vent bounds back to 101 kPa, scrubber rate back to 200 L/s, and, worst of all, scrubber direction back to **Scrub mode with the default gas list**. That last one kills the plant: your circulation intake stops siphoning, coolant stops moving through the radiators, and the chamber begins a slow thermal runaway while every device still shows enabled and running. Disabling Auto Mode on just the chamber alarm is not enough; the broadcast reaches the chamber's devices from any alarm on the network. This is upstream behavior, not a plant quirk: the mode buttons are recipes, not toggles, and any deliberate mode press also re-stamps every device, so re-apply Siphon and your custom bounds after using one.
 
+## The chamber circuit, part by part
+
+The as-built loop, walking it in flow order from the crystal. Compass directions are relative to the crystal.
+
+| Part | Where | Role |
+|---|---|---|
+| 3 scrubbers | North chamber wall | Loop intake. The only extraction point in the chamber. |
+| 3-stage filter bank | West, just outside the chamber | Splits waste out of the circulating mix. |
+| Pump pair | Southwest and southeast corners | Drives circulation down into the radiator array and back up. |
+| Radiator array | South, in space | Bulk heat rejection. Passive, no configuration. |
+| 2 freezers | East of the chamber | Final temperature trim on the return. |
+| Canister port + pump | East, past the freezers | N2 fill and top-up line from the miner bank. |
+| Return pressure pump | Directly south of the chamber | Pressurizes the return line. **This is the chamber-pressure knob.** |
+| 3 passive vents | South chamber wall | Loop return. The chamber equalizes toward the return line's pressure. |
+| 3 emitters | North, south, and west, aimed at the crystal | Startup only. |
+| 6 radiation collectors | Ringing the chamber | Income. Full plasma tanks as shipped. |
+| Air alarm | Northeast interior wall | Runs the scrubbers and sensor thresholds. |
+
+The circulation: scrubbers siphon the chamber mix into the loop, the filter bank strips the waste gases, the pump pair drives the remainder through the radiator array where space does the heavy cooling, the freezers trim the return to target, and the return pump feeds it back into the chamber through the passive vents.
+
+**Why the return pump is the pressure knob:** the chamber has no vent pumps, only passive vents, and a passive vent simply equalizes the room with its pipe. The chamber therefore settles at whatever pressure the return pump maintains. Set every other pump in the loop to maximum (4,500 kPa, they are circulation drivers, not throttles) and set the **return pump to your sweet-spot target** from the pressure table. That one setting fills the chamber, holds it there, and automatically tops it up as the scrubbers pull mix out.
+
+Optimal settings for the circuit as it stands:
+
+| Device | Setting |
+|---|---|
+| Chamber scrubbers | Siphon, maximum volume rate, wide net off |
+| Filter stage 1 | Plasma, maximum transfer rate (your plasma harvest) |
+| Filter stage 2 | Oxygen, maximum transfer rate (waste O2 out of the loop) |
+| Filter stage 3 | Water vapor, as insurance |
+| Pump pair (radiator legs) | Maximum, 4,500 kPa |
+| Freezers | On, set to your loop target temperature (the colder the loop, the lower your sweet-spot kPa, so set the return pump to match) |
+| Return pressure pump | **Your chamber target: about 2 × loop temperature in kPa** |
+| N2 fill pump | Same target as the return pump; idle after first fill |
+| Emitters | Fire to wake the crystal, then off |
+| Collectors | All on |
+| Air alarm | Auto Mode off, temperature warning ~310 K |
+
+> **Note:** positions and roles above are read from the map data; confirm each pump's flow direction against the arrows on the device before trusting a setting, and swap any pump that points against the loop. If you change the working gas (N2O, Frezon), re-check that no filter stage is set to your coolant.
+
 ## Harvesting electricity
 
 Radiation and heat are the two convertible outputs.
 
-**Radiation collectors.** Three ship with the plant (one ready with a full plasma tank, one needs a tank, one is a flatpack). Place them with line of sight to the crystal, inside the radiation range, and they convert received rads into HV power. Income scales with crystal power and the transmit gases in the mix: a tritium- or plasma-seasoned chamber multiplies collector output.
+**Radiation collectors.** Fifteen ship with the plant, and six of them ring the chamber itself with full plasma tanks, already in line of sight of the crystal. Enable them and they convert received rads into HV power. Income scales with crystal power and the transmit gases in the mix: a tritium- or plasma-seasoned chamber multiplies collector output.
 
-**The TEG.** The plant's thermoelectric generator ships with only one circulator; build and rotate the second so you have a hot side and a cold side. Loop the chamber's hot waste gas through one circulator and a cooled return line through the other. The bigger the temperature difference, the more it generates. Waste heat rises with power and the heat-penalty gases, so a hot-running crystal feeds the TEG generously.
+**The TEG.** The plant's thermoelectric generator is fully assembled with both circulators. Loop the chamber's hot waste gas through one circulator and a cooled return line through the other. The bigger the temperature difference, the more it generates. Waste heat rises with power and the heat-penalty gases, so a hot-running crystal feeds the TEG generously.
 
 **Selling it.** Route generation into the SMES bank, then the substation, then feed the **Power Transmission Point**. It draws a default 100 kW (right-click for the power draw knob) and deposits spesos into the plant's sector account every 20 seconds, scaled by the average power you actually delivered over that window. Returns diminish logarithmically: doubling the feed does not double the payout, so find the knee where your surplus is best spent on the other two products instead.
 
