@@ -1,0 +1,159 @@
+# Running the Edison Supermatter
+
+The Edison Power Plant is built around a supermatter crystal: a reactor that turns gas chemistry into power, radiation, and heat. Run well, the plant produces three sellable or usable products at once. Run badly, it produces one crater.
+
+This guide covers the whole loop: what the plant provides, how the crystal actually works, and how to harness each of its effects. Numbers are taken from the live code. Server operators can retune most of them through the `supermatter.*` cvars named throughout.
+
+## What the plant provides
+
+| Product | Made by | Where it goes |
+|---|---|---|
+| Electricity to sell | Radiation collectors + TEG, fed by the crystal | Power Transmission Point, pays the plant's sector account every 20 seconds |
+| Useful gases | Crystal waste (plasma + oxygen), the energy-to-plasma converter, and the O2/N2 miners | Canisters for the shipyard, atmos resupply, burn setups |
+| AME fuel | Anti-matter fabricator (plasteel + power) | AME jars for ship engines |
+
+Everything above scales with how hard you dare to run the crystal. The plant's whole game is picking a power level, holding it stable, and routing the three outputs.
+
+## How the crystal works
+
+The crystal is an atmospherics machine. Every atmos tick it:
+
+1. **Absorbs 15% of the gas on its tile.** This absorbed share is what the monitoring console displays, and every threshold below refers to it.
+2. **Reads the mix.** Each gas contributes to four modifiers: power production, radiation transmission, waste heat, and heat resistance.
+3. **Generates power** from temperature and from matter it has consumed (anything that touches it).
+4. **Releases waste**: hot plasma and oxygen, merged back onto its tile.
+5. **Decays power** by (power / 500)³ per tick. CO2 suppresses this decay (see [Pushing it harder](#pushing-it-harder-co2-and-the-power-ladder)).
+
+Power is the master stat. Radiation output is roughly `2 + power × (1 + transmit/10) × 0.003` rads, so both raw power and transmit-boosting gases (tritium, plasma) raise collector income. Waste heat also scales with power, which is what the TEG eats.
+
+> **Note:** the crystal is inert at round start. It produces nothing, takes no damage even in vacuum, and stays that way until something touches it or an emitter bolt hits it. First contact is logged to admins.
+
+## The gas menu
+
+Modifiers apply per gas as a fraction of the absorbed mix. Transmit raises radiation output. Heat raises waste temperature (and with it, crystal damage risk). Power ratio raises or lowers power generation from temperature. Heat resistance raises the temperature the crystal tolerates before taking damage.
+
+| Gas | Transmit | Heat | Power | Heat resist | Practical read |
+|---|---|---|---|---|---|
+| Nitrogen | 0 | -1.5 | -1 | 1 | The stabilizer. Cools the reaction and suppresses power. Your default coolant, mined on site. |
+| Oxygen | 1.5 | +1 | +1 | 1 | Mild everything. Fine in small amounts, mined on site. |
+| Plasma | 4 | +15 | +1 | 1 | Hot and radioactive. Boosts collector income hard, but the waste heat is severe. |
+| Tritium | 30 | +10 | +1 | 1 | The radiation monster. Small fractions massively boost collector output. |
+| CO2 | 0 | +0.1 | +1 | 1 | The power battery. Suppresses power decay so power climbs. High risk, see below. |
+| N2O | 0 | -5 | -1 | 6 | The armor coolant. Six times heat resistance lets the crystal tolerate far hotter chambers. |
+| Frezon | 3 | -10 | -1 | 2 | The supercoolant. Strong cooling with a radiation bonus, at frezon prices. |
+| Water vapor | 2 | +12 | +1 | 1 | Bad. Heavy waste heat and it cuts radiation transmission by up to 25%. Keep it out. |
+| Ammonia | 0 | +1 | +1 | 1 | Crystal food. Consumed directly for bonus power (10 power per mole eaten) once its partial pressure passes about 1 kPa. |
+
+## Cold start procedure
+
+The plant ships with everything you need: an emitter, large O2 and N2 miners, freezer and heater thermomachines, filter and mixer plumbing, three radiation collectors, a TEG (one circulator assembled, you build the second), basic and advanced SMES units, a substation, and the three product machines.
+
+1. **Seal the chamber.** Check every tile of the crystal chamber for breaches first. If any of the 9 tiles around the crystal is space, a powered crystal takes escalating damage (up to 2 per tick).
+2. **Fill with nitrogen.** Run the N2 miner line into the chamber until you have a comfortable atmosphere. A pure N2 start keeps the waste heat multiplier at its 0.5 floor.
+3. **Close the cooling loop.** Chamber scrubber line through the freezer, back in through the vents. Target the crystal's tile temperature below 313 K; damage begins above `313.15 K × heat resistance`.
+4. **Wake the crystal.** A few emitter bolts. Each bolt adds power (scaled by its damage), and the first one flags the crystal as active.
+5. **Watch the console.** The supermatter monitoring console (in the control room, refreshes at 1 Hz) shows the absorbed mix, integrity, power, power loss, radiation output, and your current temperature limit. Green integrity and slowly settling power means you are stable.
+
+> **Important:** keep the absorbed-moles reading under 1,800. Above that (`supermatter.mole_penalty_threshold`) the crystal takes mole damage, stops being able to heal, and becomes eligible for a singularity delamination.
+
+## Harvesting electricity
+
+Radiation and heat are the two convertible outputs.
+
+**Radiation collectors.** Three ship with the plant (one ready with a full plasma tank, one needs a tank, one is a flatpack). Place them with line of sight to the crystal, inside the radiation range, and they convert received rads into HV power. Income scales with crystal power and the transmit gases in the mix: a tritium- or plasma-seasoned chamber multiplies collector output.
+
+**The TEG.** The plant's thermoelectric generator ships with only one circulator; build and rotate the second so you have a hot side and a cold side. Loop the chamber's hot waste gas through one circulator and a cooled return line through the other. The bigger the temperature difference, the more it generates. Waste heat rises with power and the heat-penalty gases, so a hot-running crystal feeds the TEG generously.
+
+**Selling it.** Route generation into the SMES bank, then the substation, then feed the **Power Transmission Point**. It draws a default 100 kW (right-click for the power draw knob) and deposits spesos into the plant's sector account every 20 seconds, scaled by the average power you actually delivered over that window. Returns diminish logarithmically: doubling the feed does not double the payout, so find the knee where your surplus is best spent on the other two products instead.
+
+> **Note:** the transmission point's payouts land in the shared Colonial (Frontier) sector account. The Plant Manager tracks income on the SpesoFlow PDA app and pays crew from the station administration terminal in the office.
+
+## Harvesting gases
+
+**Crystal waste.** Every tick the crystal exhales plasma and oxygen scaled by its power and heat multiplier. Filter the chamber loop: plasma to canisters (sell it, burn it, feed the collectors' tanks), oxygen back to storage or the return line. A high-power crystal is a free plasma miner.
+
+**The energy-to-plasma converter.** Feeds on HV power (100 kW default, adjustable) and synthesizes plasma at 5,273 K into its internal canister slot. This is the shortcut when you want plasma volume without running the crystal hot, and the output is hot enough to drive a TEG hot loop or a burn chamber on its own. Gas output scales with power fed, with the same logarithmic diminishing returns as the other sinks.
+
+**The miners.** The large O2 and N2 station miners are unlimited supply for coolant, breathing mix, and export canisters. They are the boring, reliable half of the gas business.
+
+## Producing AME fuel
+
+The **anti-matter fabricator** converts plasteel plus 6 GJ of energy into one AME fuel jar. At its default 100 kW draw that is glacial; give it megawatts once the SMES bank is healthy. Load plasteel, set the draw knob, and collect jars from the output slot. The material light tells you when it is starved.
+
+Jars are the plant's premium product: every AME-powered ship in the sector needs them, and the fabricator turns surplus generation into inventory instead of diminishing-returns speso trickle.
+
+## Pushing it harder: CO2 and the power ladder
+
+Power decays by (power/500)³ per tick, which normally self-limits the crystal. CO2 defeats this: with more than 20 absorbed moles and over 20% CO2 in the mix, the powerloss inhibitor ramps up and power climbs instead of settling. This is how you reach serious collector and TEG numbers. It is also how you reach the ladder below.
+
+| Power | What happens |
+|---|---|
+| > 500 | Lightning bolts begin arcing to nearby machines (5% per tick, range grows with power) |
+| ≥ 1,000 / 2,000 | Additional bolt chances |
+| ≥ 5,000 | `power_penalty_threshold`: the crystal takes power damage, bolts upgrade to charged, anomalies begin spawning, and a delamination now becomes a **tesla** |
+| ≥ 7,000 | Severe: more anomalies, more bolts |
+| ≥ 9,000 | Critical: supercharged bolts, constant escalation |
+
+Anomalies (bluespace, gravity, pyroclastic) spawn 5 to 10 tiles from the crystal and despawn after 60 seconds. Ground the lightning with tesla coils if you run above 5,000, and treat 5,000 as the line between an engineering project and an incident report.
+
+## Damage, the console, and automation
+
+Damage sources: gas hotter than your temperature limit, more than 1,800 absorbed moles, power above 5,000, and space exposure. Healing: below 1,800 moles with coolant colder than the limit, the crystal slowly repairs itself. Damage gain is hardcapped at 1.8 per tick, so trouble announces itself long before it lands.
+
+| Damage | Status | What you hear |
+|---|---|---|
+| 0 | Normal / Caution | Caution trips on chamber temperature alone (above ~305 K) |
+| ≥ 100 | Warning | Engineering radio reports, every 120 s (`supermatter.yell_timer`) |
+| ≥ 300 | Danger | Escalated reports |
+| ≥ 500 | Emergency | Announcements go to common radio, everyone hears |
+| ≥ 900 | Delaminating | 60-second countdown |
+
+The crystal is also a **device-link source** with a port per status level (Inactive through Delaminating). Wire them with a multitool to shutters, sirens, or emergency vent valves and the plant automates its own alarm response. This is the single best quality-of-life wiring on the station.
+
+The examine text and the monitoring console both report integrity, which is just damage over 900 inverted: 100% is pristine, 0% is delamination.
+
+## Delamination
+
+At 900 damage the crystal announces a delamination and starts a 60-second countdown. The type is decided by the crystal's state:
+
+| Condition | Result |
+|---|---|
+| Absorbed moles ≥ 1,800 | **Singularity.** The crystal is consumed by a newborn singularity. Evacuate the sector, not the room. |
+| Power ≥ 5,000 | **Tesla.** The crystal converts into a ball of lightning that hunts conductors. |
+| Otherwise | **Explosion.** Large, but survivable outside the chamber. |
+
+Server operators can disable singularity and tesla outcomes (`supermatter.do_singuloose`, `supermatter.do_tesloose`) or force a type for events (`supermatter.do_force_delam`).
+
+**Recovery is possible until the last second.** Healing below 900 damage cancels the countdown, and the crystal announces the all-clear. The play is always the same: flood cold nitrogen, dump the mix if it is mole-heavy, and kill whatever was feeding power. During the countdown the announcements accelerate (10 s, 5 s, then every second), so you will know exactly how much time you have.
+
+## Safety rules
+
+- **Never touch the crystal.** Contact turns you to ash and feeds the crystal your mass as power. This includes bumping into it.
+- **Anything that touches it is consumed.** Items, mobs, projectiles. Bullets feed it power equal to their damage. Do not shoot the crystal unless you are deliberately powering it.
+- **Do not drag things into the chamber.** A stray locker is a power spike. (Genuine trash is silently eaten without powering it, so roundstart cleanup will not wake the crystal.)
+- **Watch water vapor.** It is the only gas that is bad at everything.
+- **Suit up for radiation.** Collector-grade output means the chamber corridor needs a rad suit at higher power.
+
+## Quick reference
+
+| Value | Number | Cvar |
+|---|---|---|
+| Gas absorbed per tick | 15% of tile | (component: `gasEfficiency`) |
+| Temperature damage limit | 313.15 K × heat resistance | `supermatter.heat_penalty_threshold` |
+| Mole penalty (damage, no healing, singuloose) | 1,800 absorbed | `supermatter.mole_penalty_threshold` |
+| Power penalty (damage, tesloose, anomalies) | 5,000 | `supermatter.power_penalty_threshold` |
+| Severe / critical power | 7,000 / 9,000 | `...severe` / `...critical` |
+| Delamination point | 900 damage | (component) |
+| Delam countdown | 60 s | (component: `delamTimer`) |
+| Damage hardcap per tick | 1.8 | (0.002 × delam point) |
+| Warning / Danger / Emergency | 100 / 300 / 500 damage | (component) |
+| Announcement cadence | 120 s | `supermatter.yell_timer` |
+| Ammonia power gain | 10 per mole | `supermatter.ammonia_power_gain` |
+| Base radiation | 2 rads + power scaling | `supermatter.rads_base` |
+| Transmission point deposit period | 20 s | (component) |
+| AME jar cost | 6 GJ + plasteel | (component: `energyPerSpawn`) |
+| Converter plasma temperature | 5,273 K | (component: `spawnMixture`) |
+
+---
+
+*Numbers current as of the Edison rework port (engine 277). The monitoring console, waste math, and delamination behavior described here match the Triad fork's code, including fixes not present upstream.*
