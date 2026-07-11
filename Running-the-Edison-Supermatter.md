@@ -65,7 +65,7 @@ Every crystal threshold is measured in moles, but your pumps and analyzers speak
 | **Sweet spot** | tile pressure ≤ 2 × temperature (K) | Below ~600 total moles per tile, both of the crystal's heat-damage multipliers sit on their minimum. The chamber is as forgiving as it gets. |
 | **Hard ceiling** | tile pressure < 40 × temperature (K) | 12,000 moles per tile is the 1,800-absorbed line: mole damage, no healing, singuloose eligibility. Never approach this by accident. |
 
-Worked examples, read on a gas analyzer or the chamber air alarm:
+Worked examples, read on a gas analyzer (or the chamber air alarm, once you have linked it an air sensor):
 
 | Chamber temp | Sweet spot | Hard ceiling |
 |---|---|---|
@@ -97,9 +97,9 @@ The chamber's air alarm is the fastest way to run the vents and scrubbers as one
 - CO2, N2O, Frezon, or ammonia builds: make sure the inline filters are not diverting your working gas, or the loop will quietly remove it from circulation.
 - Raise the scrubber volume rate from the 200 L/s default at higher power; circulation speed is your temperature control bandwidth. Use wide net if the scrubber sits a tile off the chamber.
 
-**Sensor thresholds:** set the temperature **danger** threshold just under your damage limit (for a stock mix, around 310 K). The klaxon only plays on a Danger trip; a Warning trip changes the lights silently. If you want an earlier audible alert, set the warning threshold lower and wire the alarm's warning port to a siren (see the automation section).
+**Sensor thresholds:** as shipped, **the chamber has no air sensor and none is linked to the alarm**, so the alarm shows no atmosphere and its thresholds do nothing. Build an air sensor in the chamber and link it to the alarm with a network configurator; that gives you readouts, thresholds, and the klaxon. Then set the temperature **danger** threshold just under your damage limit (for a stock mix, around 310 K). The klaxon only plays on a Danger trip; a Warning trip changes the lights silently. If you want an earlier audible alert, set the warning threshold lower and wire the alarm's warning port to a siren (see the automation section).
 
-> **Important: turn Auto Mode off on the chamber's own air alarm.** Air alarm control is strictly link-scoped: an alarm only commands the vents and scrubbers on its own device list, only hears the sensors on that list, and other alarms cannot force it to do anything (their sync packets are filtered to their own linked devices before they ever leave). The trap is therefore local, and it is guaranteed to fire: with Auto Mode on, the chamber's own sensor tripping into Danger and later recovering re-stamps the Filtering preset onto the chamber's own devices on **each** mode change. That reset puts the scrubbers back in **Scrub mode with the default gas list**, vent bounds back to 101 kPa, and rates back to 200 L/s. Your circulation intake stops siphoning, coolant stops moving through the radiators, and the chamber begins a slow thermal runaway at exactly the moment it is already in trouble. Two rules cover it: Auto Mode off on the chamber alarm, and make sure no chamber device is also linked to a second alarm that still has Auto Mode on (a device on two lists obeys both). The mode buttons on the alarm UI are recipes, not toggles: any deliberate mode press also re-stamps every linked device, so re-apply Siphon and your custom bounds after using one. The chamber alarm ships with its devices pre-linked; open its UI once to confirm your scrubbers and sensor appear, and link any strays with a network configurator.
+> **Important: turn Auto Mode off on the chamber's own air alarm.** Air alarm control is strictly link-scoped: an alarm only commands the vents and scrubbers on its own device list, only hears the sensors on that list, and other alarms cannot force it to do anything (their sync packets are filtered to their own linked devices before they ever leave). The trap is therefore local, and it is guaranteed to fire: with Auto Mode on, the chamber's own sensor tripping into Danger and later recovering re-stamps the Filtering preset onto the chamber's own devices on **each** mode change. That reset puts the scrubbers back in **Scrub mode with the default gas list**, vent bounds back to 101 kPa, and rates back to 200 L/s. Your circulation intake stops siphoning, coolant stops moving through the radiators, and the chamber begins a slow thermal runaway at exactly the moment it is already in trouble. Two rules cover it: Auto Mode off on the chamber alarm, and make sure no chamber device is also linked to a second alarm that still has Auto Mode on (a device on two lists obeys both). The mode buttons on the alarm UI are recipes, not toggles: any deliberate mode press also re-stamps every linked device, so re-apply Siphon and your custom bounds after using one. The chamber alarm ships linked to exactly the three chamber scrubbers and nothing else; until you link a sensor the Auto Mode trap is dormant (the alarm never trips), but set Auto Mode off **before** you link one, not after.
 
 ## The chamber circuit, part by part
 
@@ -117,7 +117,7 @@ The as-built loop, walking it in flow order from the crystal. Compass directions
 | 3 passive vents | South chamber wall | Loop return. The chamber equalizes toward the return line's pressure. |
 | 3 emitters | North, south, and west, aimed at the crystal | Startup only. |
 | 6 radiation collectors | Ringing the chamber | Income. Full plasma tanks as shipped. |
-| Air alarm | Northeast interior wall | Runs the scrubbers and sensor thresholds. |
+| Air alarm | Northeast interior wall | Runs the three scrubbers. No sensor linked as shipped; build and link one for readouts and thresholds. |
 
 The circulation: scrubbers siphon the chamber mix into the loop, the filter bank strips the waste gases, the pump pair drives the remainder through the radiator array where space does the heavy cooling, the freezers trim the return to target, and the return pump feeds it back into the chamber through the passive vents.
 
@@ -128,16 +128,14 @@ Optimal settings for the circuit as it stands:
 | Device | Setting |
 |---|---|
 | Chamber scrubbers | Siphon, maximum volume rate, wide net off |
-| Filter stage 1 | Plasma, maximum transfer rate (your plasma harvest) |
-| Filter stage 2 | Oxygen, maximum transfer rate (waste O2 out of the loop) |
-| Filter stage 3 | Water vapor, as insurance |
+| Filter bank (3 filters) | Filters here take multiple gases at once: set **each** filter to divert plasma + oxygen (+ water vapor as insurance), maximum transfer rate. Works whether the bank is plumbed in series or parallel. |
 | Pump pair (radiator legs) | Maximum, 4,500 kPa |
 | Freezers | On, set to your loop target temperature (the colder the loop, the lower your sweet-spot kPa, so set the return pump to match) |
 | Return pressure pump | **Your chamber target: about 2 × loop temperature in kPa** |
 | N2 fill pump | Same target as the return pump; idle after first fill |
 | Emitters | Fire to wake the crystal, then off |
-| Collectors | All on |
-| Air alarm | Auto Mode off, temperature danger threshold ~310 K |
+| Collectors | All on. The tank plasma depletes very slowly (0.0001% per rad); top up from your harvested plasma when the gauge finally drops. |
+| Air alarm | Auto Mode off; build and link an air sensor, then temperature danger threshold ~310 K |
 
 > **Note:** positions and roles above are read from the map data; confirm each pump's flow direction against the arrows on the device before trusting a setting, and swap any pump that points against the loop. If you change the working gas (N2O, Frezon), re-check that no filter stage is set to your coolant.
 
@@ -147,7 +145,7 @@ Radiation and heat are the two convertible outputs.
 
 **Radiation collectors.** Fifteen ship with the plant, and six of them ring the chamber itself with full plasma tanks, already in line of sight of the crystal. Enable them and they convert received rads into HV power. Income scales with crystal power and the transmit gases in the mix: a tritium- or plasma-seasoned chamber multiplies collector output.
 
-**The TEG.** The plant's thermoelectric generator is fully assembled with both circulators. Loop the chamber's hot waste gas through one circulator and a cooled return line through the other. The bigger the temperature difference, the more it generates. Waste heat rises with power and the heat-penalty gases, so a hot-running crystal feeds the TEG generously.
+**The TEG.** The plant's thermoelectric generator is fully assembled with both circulators, and it lives in the **north hall**, not at the chamber: it sits right next to the energy-to-plasma converter, with the plant's second radiator bank behind it as the cold side. The as-built intent is a pairing: the converter's 5,273 K plasma feeds the hot circulator, the north radiators chill the cold loop, and the temperature difference generates. You can also extend the chamber's hot waste line north as an alternative hot feed. Either way, the bigger the temperature difference, the more it generates.
 
 **Selling it.** Route generation into the SMES bank, then the substation, then feed the **Power Transmission Point**. It draws a default 100 kW (right-click for the power draw knob) and deposits spesos into the plant's sector account every 20 seconds, scaled by the average power you actually delivered over that window. Returns diminish logarithmically: doubling the feed does not double the payout, so find the knee where your surplus is best spent on the other two products instead.
 
