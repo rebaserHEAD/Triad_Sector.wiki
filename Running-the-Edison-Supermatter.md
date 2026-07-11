@@ -83,7 +83,7 @@ Practical settings:
 
 ## Setting up the chamber air alarm
 
-The chamber's air alarm is the fastest way to run the vents and scrubbers as one system, and the scrubbers are your waste-harvest intake: everything they pull goes into the waste net, through the filter array, and into canisters.
+The chamber's air alarm is the fastest way to run the vents and scrubbers as one system, and the scrubbers are your waste-harvest intake: everything they pull enters the loop, where the filter array splits the waste off to canisters and the rest circulates back.
 
 **Vents (cold gas in):**
 
@@ -97,7 +97,7 @@ The chamber's air alarm is the fastest way to run the vents and scrubbers as one
 - CO2, N2O, Frezon, or ammonia builds: make sure the inline filters are not diverting your working gas, or the loop will quietly remove it from circulation.
 - Raise the scrubber volume rate from the 200 L/s default at higher power; circulation speed is your temperature control bandwidth. Use wide net if the scrubber sits a tile off the chamber.
 
-**Sensor thresholds:** set the temperature warning just under your damage limit (for a stock mix, around 310 K) so the alarm sounds before the crystal starts taking heat damage, not after.
+**Sensor thresholds:** set the temperature **danger** threshold just under your damage limit (for a stock mix, around 310 K). The klaxon only plays on a Danger trip; a Warning trip changes the lights silently. If you want an earlier audible alert, set the warning threshold lower and wire the alarm's warning port to a siren (see the automation section).
 
 > **Important: turn Auto Mode off on the chamber's own air alarm.** Air alarm control is strictly link-scoped: an alarm only commands the vents and scrubbers on its own device list, only hears the sensors on that list, and other alarms cannot force it to do anything (their sync packets are filtered to their own linked devices before they ever leave). The trap is therefore local, and it is guaranteed to fire: with Auto Mode on, the chamber's own sensor tripping into Danger and later recovering re-stamps the Filtering preset onto the chamber's own devices on **each** mode change. That reset puts the scrubbers back in **Scrub mode with the default gas list**, vent bounds back to 101 kPa, and rates back to 200 L/s. Your circulation intake stops siphoning, coolant stops moving through the radiators, and the chamber begins a slow thermal runaway at exactly the moment it is already in trouble. Two rules cover it: Auto Mode off on the chamber alarm, and make sure no chamber device is also linked to a second alarm that still has Auto Mode on (a device on two lists obeys both). The mode buttons on the alarm UI are recipes, not toggles: any deliberate mode press also re-stamps every linked device, so re-apply Siphon and your custom bounds after using one. The chamber alarm ships with its devices pre-linked; open its UI once to confirm your scrubbers and sensor appear, and link any strays with a network configurator.
 
@@ -137,7 +137,7 @@ Optimal settings for the circuit as it stands:
 | N2 fill pump | Same target as the return pump; idle after first fill |
 | Emitters | Fire to wake the crystal, then off |
 | Collectors | All on |
-| Air alarm | Auto Mode off, temperature warning ~310 K |
+| Air alarm | Auto Mode off, temperature danger threshold ~310 K |
 
 > **Note:** positions and roles above are read from the map data; confirm each pump's flow direction against the arrows on the device before trusting a setting, and swap any pump that points against the loop. If you change the working gas (N2O, Frezon), re-check that no filter stage is set to your coolant.
 
@@ -194,6 +194,8 @@ Damage sources: gas hotter than your temperature limit, more than 1,800 absorbed
 | ≥ 900 | Delaminating | 60-second countdown |
 
 The crystal is also a **device-link source** with a port per status level (Inactive through Delaminating). Wire them with a multitool to shutters, sirens, or emergency vent valves and the plant automates its own alarm response. This is the single best quality-of-life wiring on the station.
+
+The **chamber air alarm has its own link ports** too: `AirDanger`, `AirWarning`, and `AirNormal`, driven by its sensor thresholds. These fire even with Auto Mode off, so disabling Auto Mode (as this guide tells you to) costs you nothing: you keep threshold-driven sirens, shutters, and status boards while the alarm keeps its hands off your scrubber configuration. Wire `AirWarning` to a siren for the early audible alert the klaxon does not give you.
 
 The examine text and the monitoring console both report integrity, which is just damage over 900 inverted: 100% is pristine, 0% is delamination.
 
