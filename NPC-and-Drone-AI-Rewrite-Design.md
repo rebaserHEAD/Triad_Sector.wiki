@@ -55,6 +55,8 @@ flowchart LR
 
 The blackboard becomes a typed contract. Keys are declared as strongly typed constants (`BlackboardKey<EntityUid> Target`) in the module that owns them, and each key has exactly one writer module. Finding the wiring of any key is find-references on a symbol, not a string grep. The compiler catches typos and type mismatches at build time.
 
+Additionally, split state into two stores by role (a rule cribbed from Fluid HTN): the **predictive world state** holds only what the planner needs to predict outcomes, and it is the only thing snapshotted for planning. Object lists, lookup tables, and general getters live in a separate non-predictive store the planner never sees. A small predictive snapshot is a cheap clone, and cheap clones are what keep off-thread planning viable as key count grows.
+
 ### Adding a behavior touches zero existing files
 
 A new behavior is one operator class implementing one small interface, plus one YAML compound, in your own folder. There is no central switch to extend and no shared file to edit. If your behavior is broken, your behavior is broken; nothing else is.
@@ -93,11 +95,38 @@ Contrast with today: a single drone's definition is spread across `ai.yml`, `spe
 
 `Debug/` ships in the first phase, not last. People stop fearing machinery they can see into: per-NPC plan trace, current key values, and why the last plan failed, inspectable in-game.
 
+## Replan policy
+
+The inherited planner replans on a fixed cadence, re-decomposes the whole tree, and has no working early-out. The replacement policy, taken from shipped systems (see Prior art):
+
+- **Fixed-rate replanning is fine**; Killzone 3 shipped it. What makes it cheap is what surrounds it.
+- **Continuation conditions:** each domain gets authored high-priority branches that check "is the current plan still valid" and decompose to a single `continue` task, telling the planner to stop. The common case becomes a shallow check, not a full decomposition.
+- **MTR pruning, both modes:** compare method-index records so a new plan only replaces the current one when *every* index is equal-or-higher priority, and pass the current plan's MTR into the search so lower-priority branches are culled during decomposition instead of after it.
+- **Never replan off your own effects.** A task applying its planned effects is not new information; the plan was found with those changes in mind. Only external world-state changes (and plan completion/failure) count.
+- **A variety knob from day one.** Production experience (Ubisoft's GOAP postmortem) says "always pick the optimal plan" reads as robotic; recency-based cost penalties on recently-used methods beat pure priority order for pacing. Build the hook now even if the first archetypes don't use it.
+- **Commit windows:** for actions that must not be interrupted (a ship mid-burn, an animation), gate *sensing* rather than special-casing the planner; a plan that receives no new facts has no reason to change.
+
 ## Orchestration tiers (later phase)
 
 HTN all the way down: Director / Commander / Squad / Agent, each a server-only nullspace entity with its own blackboard as its information domain. Orders flow down through a per-tier order component (single writer per subordinate); telemetry flows up. Per-tier isolation gives both parallelism and imperfect-information gameplay.
 
 Collapse is graceful in both directions: every agent has a base-instinct floor (the lone carp case is the common case), and coordinated branches gate on soft orders above it. Succession is eligibility-gated; orphaned agents either degrade to instinct or re-attach to a surviving tier.
+
+## Prior art (verified sources)
+
+Researched 2026-07-10: a multi-source pass with adversarial claim verification, plus a direct read of the primary texts. What we crib, per source:
+
+**Killzone 3 multiplayer bots (Straatman/Verweij et al., Game AI Pro ch. 29; the ancestor of Guerrilla's Decima HTN).** The closest shipped match to this design. Three-layer hierarchy (commander → squad → individual), every layer an HTN agent with its own world state. Squads perceive nothing directly; their world state is built entirely from member status messages, and their primitive tasks are orders pushed into members' RTS-style command queues (new orders overwrite unless sequenced). Specialized solvers (position picking, path queries) are exposed to the domain as precondition-callable services that bind variables, and upper tiers reason over a clustered strategic graph rather than raw navigation data. Also the source of continuation conditions (see Replan policy) and build-time domain compilation.
+
+**"Exploring HTN Planners through Example" (Humphreys, Game AI Pro ch. 12; Transformers: Fall of Cybertron).** The paper the inherited planner is derived from, and the canonical MTR description (both compare and in-search-culling modes; see Replan policy). Sensors are time-sliced systems that write world state; the planner reads only the snapshot. On partial plans: author them into the domain rather than automating plan splitting, which skips validating later preconditions.
+
+**Decima / Horizon Zero Dawn (Guerrilla first-party writeups).** HTN is not used standalone: method selection combines HTN with utility scoring, squad coordination is a dedicated system on top, and the planner does Prolog-style backtracking over preconditions with a purpose-built flow-visualization debugger. Treat debug tooling as part of the planner, not an accessory.
+
+**Fluid HTN (ptrefall, C#).** The cleanest open C# reference: total-order forward decomposition to a flat primitive-task queue, plan-time effects applied during search and rolled back before execution, and the predictive-WorldState-vs-auxiliary-blackboard split adopted in the module contract above.
+
+**GTPyhop (Nau).** Academic confirmation that total-order-only decomposition is a legitimate, well-studied simplification, and the reference for task+goal unification if the Director tier ever wants goal-directed reasoning ("control this sector") on top of task trees.
+
+**Ubisoft Quebec GOAP postmortem (AC Odyssey / Immortals).** The cautionary tales: unconstrained planners produce technically-valid, designer-unintended sequences, and optimal-plan selection reads as robotic in a live game (hence the variety knob in Replan policy).
 
 ## Migration and coexistence
 
