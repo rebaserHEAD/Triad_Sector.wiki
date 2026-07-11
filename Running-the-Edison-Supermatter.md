@@ -18,7 +18,7 @@ Everything above scales with how hard you dare to run the crystal. The plant's w
 
 The crystal is an atmospherics machine. Every atmos tick it:
 
-1. **Absorbs 15% of the gas on its tile.** This absorbed share is what the monitoring console displays, and every threshold below refers to it.
+1. **Absorbs 15% of the gas on its tile, and returns it the same tick.** The absorbed share is what the monitoring console displays and what every threshold below refers to, but it is not consumed: the crystal reads it, heats it, and puts it all back. The only gas it actually destroys is ammonia. Everything else is pass-through.
 2. **Reads the mix.** Each gas contributes to four modifiers: power production, radiation transmission, waste heat, and heat resistance.
 3. **Generates power** from temperature and from matter it has consumed (anything that touches it).
 4. **Releases waste**: hot plasma and oxygen, merged back onto its tile.
@@ -88,7 +88,7 @@ The chamber's air alarm is the fastest way to run the vents and scrubbers as one
 **Vents (cold gas in):**
 
 - Direction: releasing, pressure check on external bound.
-- External bound: your sweet-spot target from the table above (for a 150 K freezer loop, around 300 kPa). The vents then hold the chamber at that pressure automatically as the crystal consumes gas.
+- External bound: your sweet-spot target from the table above (for a 150 K freezer loop, around 300 kPa). The vents then hold the chamber at that pressure against scrubbing losses and thermal contraction. The crystal itself consumes nothing but ammonia; your N2 inventory only leaves the chamber if a scrubber or a breach takes it.
 
 **Scrubbers (waste out):**
 
