@@ -50,7 +50,7 @@ The plant ships with everything you need: an emitter, large O2 and N2 miners, fr
 
 1. **Seal the chamber.** Check every tile of the crystal chamber for breaches first. If any of the 9 tiles around the crystal is space, a powered crystal takes escalating damage (up to 2 per tick).
 2. **Fill with nitrogen.** Run the N2 miner line into the chamber until you have a comfortable atmosphere. A pure N2 start keeps the waste heat multiplier at its 0.5 floor.
-3. **Close the cooling loop.** Chamber scrubber line through the freezer, back in through the vents. Target the crystal's tile temperature below 313 K; damage begins above `313.15 K × heat resistance`.
+3. **Close the circulation loop.** The chamber does not cool itself: the crystal returns its absorbed gas hotter every tick, and room gas only sheds heat while moving through pipes. The mix must circulate: scrubbers pull the whole chamber mix into the loop, the inline filters split plasma and oxygen waste off to canisters, the remainder runs through the radiator array (free heat dump to space) and the freezer (final trim), and the vents return it cold. Target the crystal's tile temperature below 313 K; damage begins above `313.15 K × heat resistance`.
 4. **Wake the crystal.** A few emitter bolts. Each bolt adds power (scaled by its damage), and the first one flags the crystal as active.
 5. **Watch the console.** The supermatter monitoring console (in the control room, refreshes at 1 Hz) shows the absorbed mix, integrity, power, power loss, radiation output, and your current temperature limit. Green integrity and slowly settling power means you are stable.
 
@@ -90,16 +90,16 @@ The chamber's air alarm is the fastest way to run the vents and scrubbers as one
 - Direction: releasing, pressure check on external bound.
 - External bound: your sweet-spot target from the table above (for a 150 K freezer loop, around 300 kPa). The vents then hold the chamber at that pressure against scrubbing losses and thermal contraction. The crystal itself consumes nothing but ammonia; your N2 inventory only leaves the chamber if a scrubber or a breach takes it.
 
-**Scrubbers (waste out):**
+**Scrubbers (circulation intake):**
 
-- Standard N2 build: scrub **plasma, oxygen, water vapor, and CO2**. Leave nitrogen unselected, that is your coolant. Plasma and O2 are the crystal's waste products, and scrubbing them is the harvest.
-- CO2 power build: deselect CO2, or the scrubbers will eat your powerloss inhibitor as fast as you inject it.
-- N2O, Frezon, or ammonia builds: deselect your working gas for the same reason.
-- Raise the volume rate from the 200 L/s default if waste accumulates at high power, and use wide net if the scrubber sits a tile off the chamber.
+- Set them to **Siphon mode**. Siphon pulls the entire chamber mix into the loop regardless of the gas list, which is what circulation cooling needs. The gas selection UI only matters in Scrub mode.
+- The separation happens downstream: set the loop's **inline gas filters** to divert plasma and oxygen (the crystal's waste) to canisters, and let everything else ride the loop through the radiators and freezer back to the vents.
+- CO2, N2O, Frezon, or ammonia builds: make sure the inline filters are not diverting your working gas, or the loop will quietly remove it from circulation.
+- Raise the scrubber volume rate from the 200 L/s default at higher power; circulation speed is your temperature control bandwidth. Use wide net if the scrubber sits a tile off the chamber.
 
 **Sensor thresholds:** set the temperature warning just under your damage limit (for a stock mix, around 310 K) so the alarm sounds before the crystal starts taking heat damage, not after.
 
-> **Important: turn Auto Mode off on every alarm on the plant's network.** When any air alarm with Auto Mode enabled trips a threshold, it broadcasts the Filtering preset to **every vent and scrubber on the device network** and forces every other alarm through the same mode change, regardless of their own settings. The preset re-stamps everything: vent bounds back to 101 kPa, scrubber rate back to 200 L/s, and the scrub list back to default, which scrubs CO2, N2O, Frezon, and ammonia. A standard N2 build shrugs this off. An exotic build loses its coolant or fuel to its own scrubbers, and the first you hear of it is the temperature alarm. Disabling Auto Mode on just the chamber alarm is not enough; the broadcast reaches the chamber's devices from any alarm on the network. This is upstream behavior, not a plant quirk: the mode buttons are recipes, not toggles, and any deliberate mode press also re-stamps every device, so re-apply your custom settings after using one.
+> **Important: turn Auto Mode off on every alarm on the plant's network.** When any air alarm with Auto Mode enabled trips a threshold, it broadcasts the Filtering preset to **every vent and scrubber on the device network** and forces every other alarm through the same mode change, regardless of their own settings. The preset re-stamps everything: vent bounds back to 101 kPa, scrubber rate back to 200 L/s, and, worst of all, scrubber direction back to **Scrub mode with the default gas list**. That last one kills the plant: your circulation intake stops siphoning, coolant stops moving through the radiators, and the chamber begins a slow thermal runaway while every device still shows enabled and running. Disabling Auto Mode on just the chamber alarm is not enough; the broadcast reaches the chamber's devices from any alarm on the network. This is upstream behavior, not a plant quirk: the mode buttons are recipes, not toggles, and any deliberate mode press also re-stamps every device, so re-apply Siphon and your custom bounds after using one.
 
 ## Harvesting electricity
 
