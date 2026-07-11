@@ -56,6 +56,31 @@ The plant ships with everything you need: an emitter, large O2 and N2 miners, fr
 
 > **Important:** keep the absorbed-moles reading under 1,800. Above that (`supermatter.mole_penalty_threshold`) the crystal takes mole damage, stops being able to heal, and becomes eligible for a singularity delamination.
 
+## Chamber pressure targets
+
+Every crystal threshold is measured in moles, but your pumps and analyzers speak kPa, and the conversion moves with temperature. Two rules cover it (derived from the 2,500 L tile volume and the ideal gas law the atmos sim runs on):
+
+| Rule | Formula | What it means |
+|---|---|---|
+| **Sweet spot** | tile pressure ≤ 2 × temperature (K) | Below ~600 total moles per tile, both of the crystal's heat-damage multipliers sit on their minimum. The chamber is as forgiving as it gets. |
+| **Hard ceiling** | tile pressure < 40 × temperature (K) | 12,000 moles per tile is the 1,800-absorbed line: mole damage, no healing, singuloose eligibility. Never approach this by accident. |
+
+Worked examples, read on a gas analyzer or the chamber air alarm:
+
+| Chamber temp | Sweet spot | Hard ceiling |
+|---|---|---|
+| 100 K (deep coolant) | ≤ 200 kPa | ~4,000 kPa |
+| 150 K (freezer loop) | ≤ 300 kPa | ~6,000 kPa |
+| 293 K (room temp start) | ≤ 585 kPa | ~11,700 kPa |
+
+Practical settings:
+
+- **Intake / fill**: inject cold N2 until the chamber reads inside the sweet spot for its temperature, then stop. More gas is not more safety; past the sweet spot every degree of overheat does more damage, and thermal mass just slows your cooldown response.
+- **Cooling loop pumps**: run them at the 4,500 kPa maximum. Loop pressure is throughput, not chamber content; the faster the coolant cycles through the freezer, the tighter your temperature control.
+- **Trust the console over the gauge.** Pressure is the proxy you dial; the monitoring console's absorbed-moles reading is the number the crystal actually cares about. If the two disagree, the console wins.
+
+> **Note:** a hot crystal raises chamber pressure without adding moles. A pressure climb at constant mole count is a temperature problem, so fix the cooling, not the vents.
+
 ## Harvesting electricity
 
 Radiation and heat are the two convertible outputs.
