@@ -149,7 +149,7 @@ Radiation and heat are the two convertible outputs.
 
 **Selling it.** Route generation into the SMES bank, then the substation, then feed the **Power Transmission Point**. It draws a default 100 kW (right-click for the power draw knob) and deposits Credits into the plant's sector account every 20 seconds, scaled by the average power you actually delivered over that window. Returns diminish logarithmically: doubling the feed does not double the payout, so find the knee where your surplus is best spent on the other two products instead.
 
-> **Note:** the transmission point's payouts land in the shared Colonial (Frontier) sector account. The Plant Manager tracks income on the CreditFlow Lite PDA app and pays crew from the station administration terminal in the office.
+> **Note:** the transmission point's payouts land in the plant's own **Edison** sector account. The Plant Manager tracks income on the Edison tab of the CreditFlow Lite PDA app and pays crew from the station administration terminal in the office. The plant manager's request computer next to the cargo telepads orders supplies against the buyer's personal account, and a cut of each purchase flows back to the Edison account.
 
 ## Harvesting gases
 
