@@ -278,7 +278,30 @@ flowchart LR
 
 The **anti-matter fabricator** converts plasteel plus 6 GJ of energy into one AME fuel jar. At its default 100 kW draw that is glacial; give it megawatts once the SMES bank is healthy. Load plasteel, set the draw knob, and collect jars from the output slot. The material light tells you when it is starved.
 
-Jars are the plant's premium product: every AME-powered ship in the sector needs them, and the fabricator turns surplus generation into inventory instead of diminishing-returns credit trickle.
+Jars are the plant's premium product in the sense that every AME-powered ship in the sector needs them. Whether a megawatt belongs here or at the transmission point is a real decision with real numbers; see [The credit math](#the-credit-math).
+
+## The credit math
+
+Every number here is from the live payout code, so the routing decisions can be planned instead of guessed.
+
+**The transmission point's curve.** Deposits land every 20 seconds, scaled by the average power delivered over the window:
+
+| Delivered power | Credits/s | Per hour |
+|---|---|---|
+| 100 kW (default draw) | 1 | 3,600 |
+| 1 MW | 10 | 36,000 |
+| 5 MW | 50 | 180,000 |
+| 10 MW | 75 | 270,000 |
+| 20 MW | ~99 | ~356,000 |
+| 57 MW and up | 150 (hard cap) | 540,000 |
+
+Below 5 MW the rate is linear, 1 credit per 100 kJ, and every watt pays the same. That is the knee: past 5 MW each *doubling* of delivered power adds only about 32% more income, and at roughly 57 MW the payout caps at 150 credits/s no matter what you feed it. (Pedantry corner: the formula actually steps up about 14% right as you cross 5 MW, an artifact of how the logarithmic branch is tuned. The plant does not care; your spreadsheet might.)
+
+The routing rule falls straight out: **the first 5 MW of surplus always goes to the transmission point.** Past the knee each additional megawatt earns less, and past the cap it earns nothing, which is where the other two machines come in.
+
+**The converter's curve.** The energy-to-plasma converter spends 200 kJ per mole of 5,273 K plasma, linear up to 2.5 MW (12.5 mol/s), capped at 150 mol/s. Its logarithmic branch is tuned generously: just past 2.5 MW the output jumps to about 20 mol/s, a bonus over the linear rate that fades as you push higher (about 44 mol/s at 10 MW). If you feed it at all, feed it a little over 2.5 MW; the draw-knob UI shows the live mol/s estimate, so you can see the curve for yourself.
+
+**Jars versus credits.** An AME jar costs 6 GJ plus 500 plasteel (the hopper holds 15,000, thirty jars' worth) and lists at 400 credits, 4,000 from fuel vendors. Sold at the transmission point's linear rate, that same 6 GJ earns 60,000 credits, so on raw joules the transmission point beats jar fabrication by an order of magnitude. Jars earn their keep in two situations: fleet supply (your own AME ships, and player crews who pay player prices), and as the sink for energy past the payout cap, where the marginal credit is zero. The fabricator's own efficiency also diminishes hard past 1 MW: 1 MW in is fully effective (a jar every 100 minutes), 10 MW in is only a quarter effective (a jar every 40 minutes). Feed it modestly and let it run long.
 
 ## Pushing it harder: CO2 and the power ladder
 
