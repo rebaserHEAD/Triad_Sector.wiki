@@ -44,6 +44,26 @@ Modifiers apply per gas as a fraction of the absorbed mix. Transmit raises radia
 | Water vapor | 2 | +12 | +1 | 1 | Bad. Heavy waste heat and it cuts radiation transmission by up to 25%. Keep it out. |
 | Ammonia | 0 | +1 | +1 | 1 | Crystal food. Consumed directly for bonus power (10 power per mole eaten) once its partial pressure passes about 1 kPa. |
 
+## Sourcing the exotic gases
+
+The miners hand you O2 and N2 for free. Everything else on the gas menu is made, and the plant's own outputs are the feedstock for most of it. Each recipe below is the live reaction chemistry.
+
+| Gas | Recipe | Conditions |
+|---|---|---|
+| Tritium | Burn a little plasma in a lot of oxygen | Fire (above 373 K); O2:plasma at 30:1 or richer for pure tritium |
+| CO2 | The same burn, run lean | O2:plasma below 10:1 makes the burn product CO2 instead |
+| Frezon | Cold-burn tritium in oxygen with an N2 catalyst | Below 73 K only; efficiency climbs toward the top of that window |
+| N2O | React ammonia with oxygen | Above 323 K; the byproduct is mostly water vapor |
+| Ammonia | Not synthesized; bring canisters | Standard ammonia canisters, wrenched onto the fill line |
+
+**Tritium.** A plasma fire's product depends on the oxygen ratio at the moment of burning. From 10:1 to 30:1 O2:plasma the output slides from all-CO2 to all-tritium; past 30:1 it is pure tritium. Practical setup: a sealed burn room with a huge oxygen atmosphere (the O2 miner is your friend), a thin plasma trickle from the crystal's own waste line, an igniter, and a scrubber pulling the product out. Two warnings: tritium itself ignites at 700 K, so scrub it out before the room gets there, and the burn feeds itself (hotter fires convert faster), so meter the plasma, not the oxygen.
+
+**CO2.** Run the burn lean instead (below 10:1) and the product is CO2 for the power ladder. A ratio between the two thresholds yields a proportional mix of both, which suits the plant fine: one burn room can feed the collector seasoning and the ladder at once.
+
+**Frezon.** The cold fire: oxygen plus tritium with nitrogen as the catalyst, below 73 K. It consumes 8 parts oxygen per part tritium, and conversion efficiency scales with temperature *within* the window, so hold the reaction vessel near the top of it rather than as cold as possible. Only the freezer loop reaches these temperatures, and the feedstock is tritium you already paid a burn for: this is why frezon coolant costs what it costs.
+
+**N2O.** Ammonia and oxygen react above 323 K, fastest in a hot, rich, even mix. Per mole of each consumed you get half a mole of N2O and 1.5 moles of water vapor. That byproduct is the crystal's worst gas: **filter the water vapor out before anything from this reaction reaches the chamber.** One more trap: N2O decomposes above 850 K, so an N2O-armored chamber must keep its gas below that or the armor burns off exactly when it is earning its keep.
+
 ## Cold start procedure
 
 The plant ships with everything you need: three emitters aimed at the crystal, large O2 and N2 miners, freezer and heater thermomachines, filter plumbing, fifteen radiation collectors (six ringing the chamber, twelve with full plasma tanks), a complete TEG, a 20+ segment space radiator array, basic and advanced SMES units, a substation, and the three product machines.
@@ -138,6 +158,70 @@ Optimal settings for the circuit as it stands:
 | Air alarm | Auto Mode off; build and link an air sensor, then temperature danger threshold ~310 K |
 
 > **Note:** positions and roles above are read from the map data; confirm each pump's flow direction against the arrows on the device before trusting a setting, and swap any pump that points against the loop. If you change the working gas (N2O, Frezon), re-check that no filter stage is set to your coolant.
+
+## Run configurations
+
+The gas menu tells you what each dial does. These are three complete settings of the machine: mix, band, filter deltas, and what to watch. All percentages are fractions of the **absorbed mix** on the monitoring console, not what is in your canisters.
+
+One load-bearing rule first: the mix's combined power ratio (the Power column weighted by fraction, clamped at zero) decides whether chamber heat feeds back into power. N2, N2O, and frezon count -1, everything else +1. As long as the negative gases outweigh the positive ones, the ratio clamps to zero and temperature adds no power at all: the crystal only holds what emitters and matter put into it, minus decay. Every configuration below keeps N2 in the majority for exactly this reason. The mix itself is the interlock that keeps heat from becoming a feedback loop.
+
+### Safe idle
+
+| | |
+|---|---|
+| Mix | Pure N2 |
+| Power band | 200-400 |
+| Cooling | Freezer loop at 150 K, barely loaded |
+| Filters | Stock (plasma + O2 + vapor out) |
+| Watch | Nothing. That is the point. |
+
+Fill, wake the crystal with three or four bolts, walk away. With a power ratio of zero and no matter feed, power just decays, and slowly: at 300 the loss is about 0.2 per tick, so the crystal coasts for a long while. Expect roughly 3 rads at the crystal, trickle income from the collectors, and negligible waste. This is the configuration the plant should sit in whenever nobody is watching the console.
+
+### Collector farm
+
+| | |
+|---|---|
+| Mix | ~75% N2, 15-20% tritium, 5-10% ammonia |
+| Power band | 1,500-2,000, self-sustaining |
+| Cooling | Loop at 150 K, moderate load |
+| Filters | Plasma + O2 + vapor out; make sure **no stage** diverts tritium or ammonia |
+| Watch | Radiation output (income), ammonia fraction (fuel gauge) |
+
+Two gases carry this recipe. **Tritium is the amplifier**: at transmit 30, every 10% of the mix adds another +0.3 to the radiation multiplier (10% is 1.3x, 20% is 1.6x), and its +10 heat is mostly cancelled by the N2 majority, so the waste heat modifier stays near its 0.5 floor. **Ammonia is the fuel**: it is the only gas the crystal consumes, at 10 power per mole eaten, starting once its partial pressure clears about 1 kPa. At a 300 kPa chamber, a 5% ammonia fraction is 15 kPa, comfortably in the burn zone; the crystal eats around two thirds of its absorbed share every tick, and that matter power holds the crystal near 1,600 with no thermal coupling at all. Compared to safe idle that is roughly triple the radiation on the collectors, from a chamber that is still N2-majority docile.
+
+Ammonia depletes, so plumb its canister into the fill line and top the fraction back up when the console shows it thinning. If income sags while power looks healthy, check for water vapor in the mix (it cuts transmission by up to 25%) and for a filter stage quietly stealing your tritium.
+
+De-escalation is trivial: stop feeding ammonia and the crystal settles back to idle on its own.
+
+### The CO2 ladder
+
+| | |
+|---|---|
+| Mix | 25-35% CO2, remainder N2 (keep N2 the largest share) |
+| Power band | Your choice of rung: 1,000 / 2,500 / 4,000 |
+| Cooling | Full circulation, loop as cold as you can hold it |
+| Filters | Plasma + O2 + vapor out; CO2 must **not** be in any filter's gas list |
+| Watch | Power, power loss, integrity, temperature. All of them. |
+
+Prerequisites: air sensor linked and Auto Mode off, a person at the console for the whole climb, and tesla coils grounded around the chamber if you intend to pass 5,000.
+
+The mechanism is in [Pushing it harder](#pushing-it-harder-co2-and-the-power-ladder); the operational detail that matters here is the lag. The powerloss inhibitor ramps toward the CO2 fraction at 0.02 per tick, so the crystal answers a mix change over tens of seconds, not instantly. Change the CO2 fraction in small steps and wait for the response before judging it.
+
+The climb:
+
+1. Start from a stable, sweet-spot N2 chamber. Inject CO2 to about 25% of the absorbed mix.
+2. Feed power with emitter bursts. Decay shrinks as the inhibitor ramps, so each burst now sticks instead of bleeding away.
+3. Hold at each rung (1,000 / 2,500 / 4,000) until power, temperature, and integrity are all flat. Before the next rung confirm: integrity 100%, temperature at least 20 K under your limit, moles steady inside the sweet spot.
+4. 4,000 is the last stable rung. Past 5,000 the crystal takes continuous power damage, bolts upgrade, anomalies spawn, and a delamination becomes a tesla. Same line as the power ladder table: an engineering project on one side, an incident report on the other.
+
+**Abort criteria.** Any one of these means stop climbing and pull the rip cord:
+
+- Integrity below 100%
+- Temperature within 20 K of the limit and rising
+- Absorbed moles drifting up past the sweet spot (mole-heavy plus a delam is a singularity; never risk the combination)
+- Power accelerating faster than you planned while the console's power loss reads near zero
+
+**The rip cord.** Set a filter stage to pull CO2, or siphon the chamber down and refill with N2. The inhibitor unwinds at 0.05 per tick, two and a half times faster than it builds, and the restored decay is savage at altitude: a 5,000-power crystal sheds around 1,000 power per tick once the inhibitor clears. A CO2 climb is the most recoverable emergency the plant has, **provided your scrubbers can actually turn the mix over**. Circulation throughput is your abort authority, which is why the ladder gets full pump rates even when the temperatures look easy.
 
 ## Harvesting electricity
 
