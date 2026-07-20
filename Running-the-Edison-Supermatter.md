@@ -141,6 +141,18 @@ The as-built loop, walking it in flow order from the crystal. Compass directions
 
 The circulation: scrubbers siphon the chamber mix into the loop, the filter bank strips the waste gases, the pump pair drives the remainder through the radiator array where space does the heavy cooling, the freezers trim the return to target, and the return pump feeds it back into the chamber through the passive vents.
 
+```mermaid
+flowchart LR
+    CH["Chamber + crystal"] -->|"3 scrubbers, siphon"| FB["Filter bank (3 stages)"]
+    FB -->|"plasma / O2 / vapor"| CAN[("Waste canisters")]
+    FB --> PP["Pump pair, 4,500 kPa"]
+    PP --> RAD["Radiator array, in space"]
+    RAD --> FRZ["Freezers, loop target temp"]
+    FRZ --> RET["Return pump = pressure knob"]
+    RET -->|"3 passive vents"| CH
+    N2["N2 miner fill line"] --> RET
+```
+
 **Why the return pump is the pressure knob:** the chamber has no vent pumps, only passive vents, and a passive vent simply equalizes the room with its pipe. The chamber therefore settles at whatever pressure the return pump maintains. Set every other pump in the loop to maximum (4,500 kPa, they are circulation drivers, not throttles) and set the **return pump to your sweet-spot target** from the pressure table. That one setting fills the chamber, holds it there, and automatically tops it up as the scrubbers pull mix out.
 
 Optimal settings for the circuit as it stands:
@@ -230,6 +242,25 @@ Radiation and heat are the two convertible outputs.
 **Radiation collectors.** Fifteen ship with the plant, and six of them ring the chamber itself with full plasma tanks, already in line of sight of the crystal. Enable them and they convert received rads into HV power. Income scales with crystal power and the transmit gases in the mix: a tritium- or plasma-seasoned chamber multiplies collector output.
 
 **The TEG.** The plant's thermoelectric generator is fully assembled with both circulators, and it lives in the **north hall**, not at the chamber: it sits right next to the energy-to-plasma converter, with the plant's second radiator bank behind it as the cold side. The as-built intent is a pairing: the converter's 5,273 K plasma feeds the hot circulator, the north radiators chill the cold loop, and the temperature difference generates. You can also extend the chamber's hot waste line north as an alternative hot feed. Either way, the bigger the temperature difference, the more it generates.
+
+The full power path, radiation and heat converging on the same bank:
+
+```mermaid
+flowchart LR
+    SM["Crystal"] -->|"radiation"| RC["Radiation collectors"]
+    CONV["Energy-to-plasma converter"] -->|"5,273 K plasma"| HOT["TEG hot loop"]
+    NR["North radiator bank"] --> COLD["TEG cold loop"]
+    HOT --> TEG["TEG"]
+    COLD --> TEG
+    RC --> SMES["SMES bank"]
+    TEG --> SMES
+    SMES --> SUB["Substation"]
+    SUB --> PTP["Power transmission point"]
+    PTP -->|"credits every 20 s"| EDI[("Edison account")]
+    SMES -.->|"surplus"| CONV
+    SMES -.->|"surplus"| AME["Anti-matter fabricator"]
+    AME --> JARS[("AME jars")]
+```
 
 **Selling it.** Route generation into the SMES bank, then the substation, then feed the **Power Transmission Point**. It draws a default 100 kW (right-click for the power draw knob) and deposits Credits into the plant's sector account every 20 seconds, scaled by the average power you actually delivered over that window. Returns diminish logarithmically: doubling the feed does not double the payout, so find the knee where your surplus is best spent on the other two products instead.
 
