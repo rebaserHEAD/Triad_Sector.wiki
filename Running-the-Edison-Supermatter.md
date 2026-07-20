@@ -199,7 +199,7 @@ Fill, wake the crystal with three or four bolts, walk away. With a power ratio o
 | Filters | Plasma + O2 + vapor out; make sure **no stage** diverts tritium or ammonia |
 | Watch | Radiation output (income), ammonia fraction (fuel gauge) |
 
-Two gases carry this recipe. **Tritium is the amplifier**: at transmit 30, every 10% of the mix adds another +0.3 to the radiation multiplier (10% is 1.3x, 20% is 1.6x), and its +10 heat is mostly cancelled by the N2 majority, so the waste heat modifier stays near its 0.5 floor. **Ammonia is the fuel**: it is the only gas the crystal consumes, at 10 power per mole eaten, starting once its partial pressure clears about 1 kPa. At a 300 kPa chamber, a 5% ammonia fraction is 15 kPa, comfortably in the burn zone; the crystal eats around two thirds of its absorbed share every tick, and that matter power holds the crystal near 1,600 with no thermal coupling at all. Compared to safe idle that is roughly triple the radiation on the collectors, from a chamber that is still N2-majority docile.
+Two gases carry this recipe. **Tritium is the amplifier**: at transmit 30, every 10% of the mix adds another +0.3 to the radiation multiplier (10% is 1.3x, 20% is 1.6x), and its +10 heat is mostly cancelled by the N2 majority: at 15% tritium the waste heat modifier sits on its 0.5 floor, and even at 20% it is only around 0.9, a fraction of what plasma seasoning would cost you. **Ammonia is the fuel**: it is the only gas the crystal consumes, at 10 power per mole eaten, starting once its partial pressure clears about 1 kPa. At a 300 kPa chamber, a 5% ammonia fraction is 15 kPa, comfortably in the burn zone; the crystal eats around two thirds of its absorbed share every tick, and that matter power holds the crystal near 1,600 with no thermal coupling at all. Compared to safe idle that is roughly triple the radiation on the collectors, from a chamber that is still N2-majority docile.
 
 Ammonia depletes, so plumb its canister into the fill line and top the fraction back up when the console shows it thinning. If income sags while power looks healthy, check for water vapor in the mix (it cuts transmission by up to 25%) and for a filter stage quietly stealing your tritium.
 
@@ -335,6 +335,38 @@ The **chamber air alarm has its own link ports** too: `AirDanger`, `AirWarning`,
 
 The examine text and the monitoring console both report integrity, which is just damage over 900 inverted: 100% is pristine, 0% is delamination.
 
+## Troubleshooting
+
+Symptom-first, because that is the order trouble arrives in. Every fix links back to the section that explains it.
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Pressure climbing, moles steady | Temperature problem, not a gas problem | Fix the cooling, not the vents ([pressure targets](#chamber-pressure-targets)) |
+| Temperature climbing at constant power | Circulation stalled: scrubbers re-stamped to Scrub mode, a filter diverting your coolant, or a pump fighting the loop | Verify Siphon mode, filter gas lists, pump arrows ([air alarm](#setting-up-the-chamber-air-alarm), [circuit](#the-chamber-circuit-part-by-part)) |
+| Power climbing when you did not ask | CO2 above 20% of the absorbed mix | Filter CO2 out of the loop; decay returns within seconds ([the CO2 ladder](#the-co2-ladder)) |
+| Integrity falling, temperature green | Moles past 1,800 absorbed, power past 5,000, or a breach beside the crystal | The console shows which threshold is hot: dump mix, cut the power feed, or seal the tile ([damage](#damage-the-console-and-automation)) |
+| Integrity falling, temperature red | Plain overheat | Maximum circulation, colder freezer target, N2O or frezon if the mix must stay hot ([gas menu](#the-gas-menu)) |
+| Collectors earning almost nothing | Low power, no transmit gas, water vapor in the mix, or empty collector tanks | Season with tritium, scrub the vapor, check the tanks ([collector farm](#collector-farm)) |
+| Rads healthy, account flat | Transmission point still at its 100 kW default draw, or the SMES bank is starved | Raise the draw toward your true surplus ([harvesting electricity](#harvesting-electricity)) |
+| Ammonia fraction keeps vanishing | It is fuel; the crystal is eating it, and a filter stage may be helping | Top up from the fill line; confirm no filter lists ammonia ([collector farm](#collector-farm)) |
+| Air alarm shows no atmosphere | No sensor is linked as shipped | Build one, link it, Auto Mode off first ([air alarm](#setting-up-the-chamber-air-alarm)) |
+
+One reassurance worth internalizing: damage is hard-capped at 1.8 per tick, so the run from first Warning (100 damage) to the delamination point (900) takes at least ~450 atmos ticks, minutes of wall clock even in the worst case. The plant never goes from green to countdown without telling you.
+
+### The delamination drill
+
+Sixty seconds on the clock, and recovery works until the last one: any tick where damage drops below 900 cancels the countdown, and the crystal announces the all-clear itself. Move in this order.
+
+1. **Cut every input.** Emitters off. Ammonia feed closed. A filter stage onto CO2 if any is in the mix.
+2. **Read the console once.** The delamination type is decided by the crystal's state, and the state names your play:
+   - **Moles red (1,800+ absorbed): singularity track.** Worst case. Dump the chamber: scrubbers at full siphon, divert the whole loop into empty canisters (or pull the emergency vent valves if you wired them), and do not return the mix. Refill cold N2 behind the dump; healing needs the mole count under the line first.
+   - **Power red (5,000+): tesla track.** Get the CO2 out and wait. Once the inhibitor clears, decay sheds around 1,000 power per tick at that altitude and pulls the crystal back under the line on its own.
+   - **Neither: explosion track.** Plain overheat. Flood cold N2, freezers at minimum setpoint, every pump at maximum.
+3. **Watch integrity, not the clock.** Healing beats the timer whenever the coolant is colder than the damage limit and moles are under 1,800.
+4. **If it is not turning, call it early.** The announcements accelerate on their own: 10-second cadence, then 5, then every second. Singularity: evacuate the sector, not the room. Tesla: away from machines and cables, it hunts conductors. Explosion: out of the chamber's room and behind bulkheads, survivable.
+
+The rehearsal is free. The delam type gates on numbers you can read on the console any day of the week, so a crew that knows which track the chamber currently sits closest to is just executing a decision that was already made.
+
 ## Delamination
 
 At 900 damage the crystal announces a delamination and starts a 60-second countdown. The type is decided by the crystal's state:
@@ -379,4 +411,4 @@ Server operators can disable singularity and tesla outcomes (`supermatter.do_sin
 
 ---
 
-*Numbers current as of the Edison rework port (engine 277). The monitoring console, waste math, and delamination behavior described here match the Triad fork's code, including fixes not present upstream.*
+*Numbers current as of the Edison rework port (engine 277). The monitoring console, waste math, and delamination behavior described here match the Triad fork's code, including fixes not present upstream. The run configurations, sourcing recipes, payout curves, and troubleshooting drill are derived from the same source.*
