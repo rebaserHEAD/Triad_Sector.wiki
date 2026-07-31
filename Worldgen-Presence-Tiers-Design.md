@@ -124,6 +124,18 @@ Rules that come with it:
 
 Build order: recipe protocol first (tier 2's tile walk wants the shared shape code anyway), chart layer with the Removes/Fades split second, reconnect file third if wanted.
 
+## Wreck capture methodology (locked 2026-07-31)
+
+Asteroids are the easy half of persist-modified: interiors are monotonic (mined, looted, depleted), so removal tombstones against the seeded baseline carry them. Wrecks are arbitrary entity state and get the blob treatment. The methodology is inherited wholesale from Hyperion's ship storage (six cycles of live-fire hardening), minus its database, custody, and cross-round concerns, which do not apply to round-scoped records:
+
+- **Engine serializer, never a hand-rolled diff.** In-memory `TrySaveGrid` serialize, SHA-256 of the uncompressed YAML, zstd. Proven ~99% state fidelity on real grids; the hand-rolled diff path is what killed the old ShipVault approach.
+- **Self-contained blobs**: serialize with `MissingEntityBehaviour.Ignore` (the default drags referenced null-space entities into the blob), and detach first: undock anything docked, strip FTL transients.
+- **Strip our own round-scoped markers** or mark them `[UnsavedComponent]`: `SensedDebrisComponent` (carries the record reference) and `OwnedDebrisComponent` (placer bookkeeping) must never ride a blob.
+- **Warm-grid seams** (the engine loader assumes cold saves): edge-triggered activation does not re-fire on load (gravity generators are the one audited true instance); MapInit-gated wiring needs a rehydration pass; off-component state (sealed-room gas) needs a sidecar; `[DataField]` NetEntity fields rot on reload even within a round (EntityUids remap, NetEntities do not).
+- **Validate before trusting**: scratch-deserialize and per-prototype multiset diff before the blob is committed. A `components:`/`missingComponents:` dupe loads on Release but debug-asserts the whole grid load dead on dev builds.
+- **Round-scoped store**: blobs live in server memory keyed by record id, capped, LRU-evicted by last visit; an evicted wreck collapses back to its pristine seeded roll. Bounded forgetting, per the No Man's Sky rule.
+- **Wrong donor warning**: this fork's own `_NF`/`_HL` ship-save pipeline (deny-by-default purge, strip-and-refill sanitizer) is deliberately lossy to normalize ships for cold storage. Wreck capture wants warm fidelity with loose loot preserved; copy the Hyperion path, not the sanitizer.
+
 ## Prior art
 
 What we built is **simulation LOD** (level-of-detail applied to simulation, not rendering). The cousins, and what each one pre-solves for us:
