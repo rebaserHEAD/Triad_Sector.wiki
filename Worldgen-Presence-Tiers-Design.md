@@ -75,6 +75,7 @@ All server-only, all live-subscribed (no restart needed).
 | `triad.worldgen.materialize_panic_range` | `96` | Dormant debris this close to a loader spawns immediately. |
 | `triad.worldgen.describe_lead_s` | `3` | Seconds of velocity lead on the sweep centre, so a fast ship describes ahead of itself. |
 | `triad.worldgen.contact_adds_per_poll` | `256` | Contact channel batch size. |
+| `triad.worldgen.unload_grace_s` | `3` | How long a loaded cell must go unwanted before it unloads. Zero restores the stock knife-edge boundary. |
 
 ## Locked decisions
 
@@ -85,6 +86,7 @@ All server-only, all live-subscribed (no restart needed).
 - **Belts do not restock.** A rock destroyed while its cell is loaded is gone for the round. The stock placer re-rolled fresh fields after a GC sweep; we deliberately don't. This is a mining-economy change, documented at the call site in `DebrisMaterializeQueueSystem`.
 - **Asteroid shapes differ from pre-branch on both arms of the cvar.** The tile walk moved into the seed-deterministic `BlobShapeGen`, and both the sensed tier and the stock path route through it. The kill switch cannot restore old geometry.
 - **Cells are 128 m.** The design doc wanted 256 m, but `WorldGen.ChunkSize` feeds the loader radius conversion, so raising it doubles the load radius and quadruples resident debris. Parked as an issue.
+- **Cells unload on a grace window, not a knife edge** (the KSP hysteresis lesson, implemented). Load and unload otherwise share one boundary quantized to the loader's own cell and led by velocity, so a ship parked on a cell boundary line or wobbling on station-keeping thrusters flips rim cells every pass and pays teardown plus rebuild each flip. A loaded cell now survives until it has gone unwanted for the whole grace window. Applies on both arms of the kill switch: boundary thrash predates the tier.
 
 ## Behaviour you will notice testing
 
@@ -96,10 +98,13 @@ All server-only, all live-subscribed (no restart needed).
 
 The materializing-on-demand instinct (cast a ray, spawn whatever it crosses) is the expensive shape of the idea. The cheap shape, with shipped precedent behind it: **resolve the shot in data space.** Server-side, the collision surface is the record's rolled *tile set*, not its outline polygon: a supercover line walk (DDA) over the tiles is exact, allocation-free, and never needs a polygon at all. Stop the shot at the intersected tile, and let materialization be a *consequence* of a confirmed hit rather than a prerequisite for the block. The outline polygon is thereby 100% client-side display data.
 
-Two follow-on consumers of the same idea:
+Three follow-on consumers of the same idea, which together argue for one shared "query the records like a spatial index" helper:
 
 - **AI pathing.** Drones and autopilot must consult the records, or NPC ships will plot through belts that materialize onto them.
+- **FTL arrival.** The clear-spot search sees physics only, so a ship can arrive inside a dormant rock today (it degrades safely: the rock burns its spawn attempts, goes ghost, returns when the ship leaves). Consulting records in the proximity search is the upgrade.
 - **Anything else that ray-casts at range** should ask the records first and physics second.
+
+Carves are honored by construction: describe raises the same `PrePlaceDebrisFeatureEvent` per candidate point the placer did, and both carver systems (the noise-band carver and NF's POI/FTL point-distance carver) answer it identically, so carved zones mint no records. The one timing caveat: describe answers the carve question up to 3 km earlier than the placer used to. Static point sets have no gap; if a carve input ever mutates mid-round (late POI, added FTL point), the fix is to sweep records inside the new zone and retire them as existence-removes, which evicts them from client charts for free.
 
 ## Contact protocol v2 (locked 2026-07-31)
 
