@@ -97,4 +97,4 @@ That single mint is what keeps four independent rollers of the same walk on one 
 
 ## Records queries
 
-The flat `Records` index (id to record) serves the contact channel's per-console diff. The per-cell dictionaries serve spatial consumers: `TryQuerySegment` walks only the cells a segment's bounding box overlaps, which is the tier's spatial index. Full mechanism on the [collision page](Worldgen-Sensed-Tier-Collision).
+The flat `Records` index (id to record) serves the contact channel's per-console diff. The per-cell dictionaries serve the spatial consumers, with cells as the index: `TryQuerySegment` resolves a segment to the first tile-level hit (shots, beams), and `CollectIntersecting` returns every record whose bounding circle touches a box (FTL arrival, NPC steering), tiles never rolled. Full mechanism on the [collision page](Worldgen-Sensed-Tier-Collision).

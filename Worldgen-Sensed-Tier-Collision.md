@@ -42,15 +42,21 @@ The consumer. Every tick it walks entities carrying `ShipWeaponProjectileCompone
 - **`ExpediteHit` materializes only into loaded cells.** The block is the promise; the grid is a consequence for whoever is close enough to see it. A grid built in an unloaded cell would only be swept back out by the queue's own guard.
 - Last-position bookkeeping prunes as projectiles die, so the dictionary tracks only live rounds.
 
+## Ship beams: interception, not duplication
+
+Hitscan resolves in one frame with no entity to sweep per tick, so `SensedHitscanBlockSystem` blocks it at the raycast result instead. The upstream pipeline publishes each beam's raycast as a mutable `HitscanRaycastFiredEvent` before damage, visuals, radar, and gathering consume it; the block system runs first for prototypes carrying `ShipWeaponHitscanComponent`, asks `TryQuerySegment` for a data hit along the beam, and on a closer hit truncates `DistanceTried` and nulls `HitEntity`. Every downstream consumer then does the right thing unmodified: damage finds no target, the beam and impact flash draw at the rock face, and the rock's build is expedited exactly like a projectile hit.
+
+The marker gates the same population the projectile marker does: the SpaceArtillery laser rounds (Phalanx, Apollo and its Prometheus child, Tachyon, Sunder, Gauss). Handheld energy weapons never cross kilometres of belt and never pay the check. One caveat inherits from the pipeline being shared code: a predicting client may briefly draw an overshooting beam, but ship artillery fire is server-driven, so in practice it does not.
+
+## The box query: FTL and steering
+
+`CollectIntersecting(map, worldBox, results)` is the coarse sibling of the segment query: every shaped, dormant, non-ghost record whose bounding circle touches the box, cells as the index, tiles never rolled. Both consumers want stand-off distance, not surface contact, which is why tile precision is deliberately not offered.
+
+- **FTL arrival**: the clear-spot search in `TryGetFTLProximity` pools dormant-record bound-boxes with the grid AABBs it already slides away from, so a jump aimed at a charted rock lands beside it, not inside it. Before this, arrival inside a dormant rock degraded safely (the rock burned its attempts and ghosted) but left a hole in the belt nobody asked for.
+- **NPC steering**: `ShipSteeringSystem`'s obstacle scan adds dormant rocks to its avoidance pool as circles at `Point` with radius `Bound`, zero velocity, infinite lifetime, under the same `AvoidCollisions` flag that governs grids. An NPC ship no longer plots through a belt that materializes onto it. The obstacle candidates snapshot velocity and lifetime at scan time to make entity-less obstacles possible; the scan and the avoidance calculation run back-to-back, so the snapshot changes nothing for grids and projectiles.
+
 ## Known edges
 
-- **Hitscan ship lasers pass through dormant rocks.** They resolve in one frame with no entity to sweep; wiring them into `TryQuerySegment` is a separate, currently unhandled integration point.
-- **The one-tick muzzle gap** above: accepted, degenerate in practice.
+- **The one-tick muzzle gap** on projectile first sighting: accepted, degenerate in practice.
 - **Decoration overhang**: `RoomFill` can lay tiles slightly past the rolled blob, and those tiles are not in the record's tile set. The block surface is the seeded baseline, same as the painted outline.
-
-## Who else should ask the records
-
-The segment query is deliberately a general records-as-spatial-index API, because the same "ask the data first, physics second" move has two more customers queued (tracked as follow-up work, not yet built):
-
-- **AI pathing**: drones and autopilot must consult records or NPC ships will plot through belts that materialize onto them.
-- **FTL arrival**: the clear-spot search sees physics only, so a ship can arrive inside a dormant rock today. It degrades safely (the rock burns its attempts, ghosts, and returns when the ship leaves), but consulting records in the proximity search is the real fix.
+- **Player autopilot** consumes the same steering avoidance when piloted by `ShipSteererComponent`; manual flying gets no assist, which is working as intended. Radar paints the rock; the pilot dodges it.

@@ -110,11 +110,12 @@ entity to sweep and still pass through; separate integration point.
 
 The materializing-on-demand instinct (cast a ray, spawn whatever it crosses) is the expensive shape of the idea. The cheap shape, with shipped precedent behind it: **resolve the shot in data space.** Server-side, the collision surface is the record's rolled *tile set*, not its outline polygon: a supercover line walk (DDA) over the tiles is exact, allocation-free, and never needs a polygon at all. Stop the shot at the intersected tile, and let materialization be a *consequence* of a confirmed hit rather than a prerequisite for the block. The outline polygon is thereby 100% client-side display data.
 
-Three follow-on consumers of the same idea, which together argue for one shared "query the records like a spatial index" helper:
+Three follow-on consumers of the same idea, which together argued for one shared "query the records like a spatial index" helper. **All three shipped 2026-07-31** (`CollectIntersecting` is the shared box query; the hitscan gap closed the same day via raycast-event interception):
 
-- **AI pathing.** Drones and autopilot must consult the records, or NPC ships will plot through belts that materialize onto them.
-- **FTL arrival.** The clear-spot search sees physics only, so a ship can arrive inside a dormant rock today (it degrades safely: the rock burns its spawn attempts, goes ghost, returns when the ship leaves). Consulting records in the proximity search is the upgrade.
-- **Anything else that ray-casts at range** should ask the records first and physics second.
+- **AI pathing.** SHIPPED: `ShipSteeringSystem` pools dormant rocks into its existing sector-evasion obstacle scan.
+- **FTL arrival.** SHIPPED: `TryGetFTLProximity` slides its landing box away from record bounds exactly as it slides away from grid AABBs.
+- **Ship hitscan.** SHIPPED: ship laser rounds carry a marker; the block system intercepts the raycast result event before damage and visuals consume it.
+- **Anything else that ray-casts at range** should ask the records first and physics second; the two query shapes (segment, box) are the API.
 
 Carves are honored by construction: describe raises the same `PrePlaceDebrisFeatureEvent` per candidate point the placer did, and both carver systems (the noise-band carver and NF's POI/FTL point-distance carver) answer it identically, so carved zones mint no records. The one timing caveat: describe answers the carve question up to 3 km earlier than the placer used to. Static point sets have no gap; if a carve input ever mutates mid-round (late POI, added FTL point), the fix is to sweep records inside the new zone and retire them as existence-removes, which evicts them from client charts for free.
 
@@ -140,9 +141,9 @@ Rules that come with it:
 - **The chart is also the only client store** (2026-07-31). Contact data lives once, keyed by map; the live view is an id-set per console, so the wire's Adds/Removes/Fades are set operations and live-vs-chart drift is unrepresentable. The server stamps each delta with the console's map, which is why receipt never resolves the console entity and why a console that FTLs cannot paint old-map rocks through its new view.
 - **Versioning is event-driven, never periodic.** The server's per-(session, console) known-set becomes id → version; the existing diff re-sends on mismatch. The only bump site is unload capture: a rock that came back different writes its blob and increments. Dormant rocks cannot change; materialized rocks are the real grid's problem. At most one bump per rock per visit cycle; a quiet belt versions never.
 - **Interiors get the seeded-baseline treatment.** Interior stages (ore veins, loot rolls, decoration) salt the record seed, so a rock is one fixed thing per round: revisit it and the same veins sit in the same lobes. Variation survives because every record mints a fresh seed each round, so nothing about layouts is learnable across rounds, and rocks still differ from each other within one. Seeding is identity, not persistence: a seeded re-roll would regrow taken loot, so a touched rock is captured at unload instead of re-rolled. Rocks do not grow back rock. The baseline is what makes the common case free: an untouched rock stores nothing at all, and only touched rocks pay the blob (see the capture ladder below).
-- **Reconnect persistence is phase 3, optional.** Serialize the chart to client user data keyed by (server, round id); merge by record id on rejoin; discard on round mismatch, never merge across rounds. Ship export files are the client-side write precedent.
+- **Reconnect persistence SHIPPED 2026-07-31.** The chart flushes to client user data on a 15 s write-behind, keyed by the `server_id` cvar with the round id inside the file; the first delta of a round merges it back fill-only, so server truth supersedes entry by entry. Round mismatch discards; charts never cross rounds. The round id rides the contact delta itself, so a mid-round reconnect needs no lobby-state plumbing.
 
-Build order: recipe protocol first (tier 2's tile walk wants the shared shape code anyway), chart layer with the Removes/Fades split second, reconnect file third if wanted.
+Build order as executed: recipe protocol first (tier 2's tile walk wanted the shared shape code anyway), chart layer with the Removes/Fades split second, reconnect file third.
 
 ## Debris capture methodology (locked 2026-07-31, reframed same day)
 

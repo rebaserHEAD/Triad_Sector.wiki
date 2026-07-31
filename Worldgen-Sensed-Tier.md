@@ -1,4 +1,4 @@
-The sensed tier is Triad's worldgen presence model: debris **exists as data before it exists as entities**. A rock is decided (shape, seed, position, contents) the moment anything comes within sensor range of its cell, painted on radar as a true silhouette from that data, and only built into a real grid when something gets close enough to touch it. Shots fired at a data-only rock stop on the data.
+The sensed tier is Triad's worldgen presence model: debris **exists as data before it exists as entities**. A rock is decided (shape, seed, position, contents) the moment anything comes within sensor range of its cell, painted on radar as a true silhouette from that data, and only built into a real grid when something gets close enough to touch it. Everything that interacts with debris at range asks the data: shots and ship beams stop on it, FTL arrivals slide off it, and NPC steering flies around it.
 
 This page is the map of the machine. Each subsystem has its own page with the full mechanism; the design rationale and locked decisions live in [Worldgen Presence Tiers Design](Worldgen-Presence-Tiers-Design).
 
@@ -40,8 +40,10 @@ flowchart LR
     QUEUE -->|spawns| GRID[Debris grid entity]
     GRID -->|unload = rollback| REC
 
-    REC -->|segment queries| BLOCK[SensedProjectileBlockSystem<br/>data-space shot blocking]
+    REC -->|segment queries| BLOCK[SensedProjectileBlockSystem +<br/>SensedHitscanBlockSystem]
     BLOCK -->|confirmed hit| QUEUE
+
+    REC -->|box queries| CONSUME[FTL clear-spot search<br/>NPC steering avoidance]
 ```
 
 Records are the hub of the machine. Everything else is either a producer (describe), a consumer (contacts, collision), or a converter between data and entities (materialize).
@@ -97,8 +99,13 @@ The tier exports Prometheus metrics under `SensedMetrics`: `Records` and `Reside
 | Seed stages + salting | `Content.Server/_Triad/Worldgen/Cells/SeededRandom.cs` |
 | Materialize queue | `Content.Server/_Triad/Worldgen/Cells/DebrisMaterializeQueueSystem.cs` |
 | Projectile block | `Content.Server/_Triad/Worldgen/Cells/SensedProjectileBlockSystem.cs` |
+| Hitscan block | `Content.Server/_Triad/Worldgen/Cells/SensedHitscanBlockSystem.cs` |
+| Ship-beam marker | `Content.Shared/_Triad/Worldgen/ShipWeaponHitscanComponent.cs` |
+| FTL arrival consult | `Content.Server/Shuttles/Systems/ShuttleSystem.FasterThanLight.cs` (Triad-marked) |
+| Steering avoidance consult | `Content.Server/_Mono/NPC/HTN/ShipSteeringSystem.cs` (Triad-marked) |
 | Contact channel, server | `Content.Server/_Triad/Worldgen/Cells/SensedContactsSystem.cs` |
 | Contact store + chart, client | `Content.Client/_Triad/Worldgen/SensedContactsSystem.cs` |
+| Reconnect file format | `Content.Client/_Triad/Worldgen/ChartFile.cs` |
 | Radar draw passes | `Content.Client/_Triad/Shuttles/UI/ShuttleNavControl.Sensed.cs` |
 | Shape generator | `Content.Shared/_Triad/Worldgen/BlobShapeGen.cs` |
 | Outline trace | `Content.Shared/_Triad/Worldgen/TileOutline.cs` |

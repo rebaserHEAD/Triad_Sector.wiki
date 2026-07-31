@@ -34,6 +34,7 @@ The client blanks a console's **live** layer after 5 s of silence (ten missed re
 |---|---|
 | `Console` | Which console this reply is for; requests are authorized per console. |
 | `Map` | Server-stamped map every id in the event lives on. Receipt never resolves the console entity, which closes the race where a console leaves the client's view between request and reply. |
+| `RoundId` | The server's current round, for the reconnect chart file. Carried on the channel itself so persistence never depends on lobby-state plumbing a mid-round reconnect may not replay. |
 | `FullReset` | Clear the live set before applying (new known-set server-side, e.g. first poll after a reconnect). Resets what the server vouches for, never what the chart remembers. |
 | `Legend` | `SensedProtoRecipe` per referenced prototype, indexed by the adds. Rebuilt per event; indices mean nothing outside it. |
 | `Adds` | New or re-versioned contacts. Capped at `contact_adds_per_poll` (256); the rest arrive on later polls. |
@@ -77,6 +78,12 @@ The client keeps contact data **exactly once**, in the chart: a per-`MapId` dict
 | Map deleted | that map's store dropped | ids miss lookups, harmless |
 
 **The chart is presentation memory, never authority.** It only ever holds what the server sent (remembering, not revealing), server truth supersedes it on every poll, and chart-only entries draw visually distinct.
+
+### The reconnect file
+
+The chart also survives the client itself. A debounced write-behind flushes it to user data every 15 seconds while dirty (`triad_chart_{server_id}.chart`, keyed by the same `server_id` cvar the changelog marker uses), and the first delta of a round merges the file back, **fill-only**: the server's known-set was reset by the reconnect, so everything currently visible re-sends and supersedes the file entry by entry, and what the file contributes is exactly the rocks the reconnected client is no longer near, which is the chart's whole job. Deltas carrying existence-removes flush immediately rather than riding the debounce, because a stale file outliving a crash would resurrect a destroyed rock the server can never re-remove for that session; the sub-second residual window is accepted paper-chart staleness.
+
+The format (`ChartFile`) is a line-based, culture-invariant text file rather than a serializer dependency, because the payload is a private cache whose only acceptable failure mode is "discard and move on": a bad line is skipped, a bad header or a round mismatch discards the whole file, and only Pristine-arm contacts are persisted (everything they need re-derives from recipe and seed, including color and outline). Round scoping is absolute; a chart never crosses rounds.
 
 ### Shape derivation
 
