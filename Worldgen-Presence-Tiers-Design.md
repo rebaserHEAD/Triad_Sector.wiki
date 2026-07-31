@@ -94,7 +94,16 @@ All server-only, all live-subscribed (no restart needed).
 - **The picture fills nearest-first.** Radar range paints within seconds; the full 3 km disc settles over the next minute at the default budget.
 - **Shots pass through dormant rocks.** A described-but-unmaterialized asteroid has no physics. This is the tier 2 problem, not a bug in tier 1.
 
-## Tier 2 direction: shots vs dormant rocks
+## Tier 2: shots vs dormant rocks (SHIPPED 2026-07-31)
+
+Built as designed below: `TileWalk` (shared, Amanatides-Woo) resolves segments against rolled
+tile sets, `CellDescribeSystem.TryQuerySegment` is the records query with cells as its spatial
+index (flat map-filtered fallback off worldgen maps), and `SensedProjectileBlockSystem` sweeps
+every `ShipWeaponProjectile`-marked round per tick, killing hits through the standard impact
+exit (spend, networked impact effect at the data-space hit point, delete) and expediting the
+rock's build only when its cell is loaded. Ghost rocks never block: what radar will not paint
+must not be an invisible wall. Open edge: hitscan ship lasers resolve in one frame with no
+entity to sweep and still pass through; separate integration point.
 
 The materializing-on-demand instinct (cast a ray, spawn whatever it crosses) is the expensive shape of the idea. The cheap shape, with shipped precedent behind it: **resolve the shot in data space.** Server-side, the collision surface is the record's rolled *tile set*, not its outline polygon: a supercover line walk (DDA) over the tiles is exact, allocation-free, and never needs a polygon at all. Stop the shot at the intersected tile, and let materialization be a *consequence* of a confirmed hit rather than a prerequisite for the block. The outline polygon is thereby 100% client-side display data.
 
