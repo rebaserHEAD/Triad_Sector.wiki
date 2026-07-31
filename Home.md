@@ -7,3 +7,4 @@ Welcome to the Triad_Sector wiki!
 ## Design documents
 
 - [NPC and Drone AI Rewrite Design](NPC-and-Drone-AI-Rewrite-Design)
+- [Worldgen Presence Tiers Design](Worldgen-Presence-Tiers-Design) - describe/materialize/populate model, vocabulary, knobs, and tier 2 direction
