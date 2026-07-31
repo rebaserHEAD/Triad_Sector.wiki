@@ -86,11 +86,12 @@ All server-only, all live-subscribed (no restart needed).
 - **Belts do not restock.** A rock destroyed while its cell is loaded is gone for the round. The stock placer re-rolled fresh fields after a GC sweep; we deliberately don't. This is a mining-economy change, documented at the call site in `DebrisMaterializeQueueSystem`.
 - **Asteroid shapes differ from pre-branch on both arms of the cvar.** The tile walk moved into the seed-deterministic `BlobShapeGen`, and both the sensed tier and the stock path route through it. The kill switch cannot restore old geometry.
 - **Cells are 128 m.** The design doc wanted 256 m, but `WorldGen.ChunkSize` feeds the loader radius conversion, so raising it doubles the load radius and quadruples resident debris. Parked as an issue.
+- **No sensor model for dormant contacts** (carved 2026-07-31). Whether a rock paints is a flat draw decision: shaped, dormant, not a ghost, same map, inside the console's radar range and the tier's describe radius. The per-record detection terms (`DetectSignature`, `DetectBias`, the size formula mirrored from ship detection) were dominated the moment contacts were floored at `describe_range` and have been deleted; real grids keep their own detection untouched. If "small rocks only paint close" is ever wanted, it is one filter re-added in `CollectVisible`, and nothing else moves.
 - **Cells unload on a grace window, not a knife edge** (the KSP hysteresis lesson, implemented). Load and unload otherwise share one boundary quantized to the loader's own cell and led by velocity, so a ship parked on a cell boundary line or wobbling on station-keeping thrusters flips rim cells every pass and pays teardown plus rebuild each flip. A loaded cell now survives until it has gone unwanted for the whole grace window. Applies on both arms of the kill switch: boundary thrash predates the tier.
 
 ## Behaviour you will notice testing
 
-- **Dormant debris paints farther than materialized debris.** Contacts are floored at `describe_range`, so a data-only rock shows at 3 km while a real grid resolves by the detection formula (~1250-1900 m). Accepted asymmetry.
+- **Dormant debris paints farther than materialized debris.** Contacts paint flat out to `describe_range`, so a data-only rock shows at 3 km while a real grid resolves by the ship detection formula (~1250-1900 m). Accepted asymmetry.
 - **The picture fills nearest-first.** Radar range paints within seconds; the full 3 km disc settles over the next minute at the default budget.
 - **Shots pass through dormant rocks.** A described-but-unmaterialized asteroid has no physics. This is the tier 2 problem, not a bug in tier 1.
 
@@ -117,23 +118,25 @@ Carves are honored by construction: describe raises the same `PrePlaceDebrisFeat
 
 ## Contact protocol v2 (locked 2026-07-31)
 
-The wire carries the recipe, not the geometry. `BlobShapeGen` and `TileOutline` move to `Content.Shared`; the client rolls the walk and traces the outline itself from (prototype, seed). Color and detection multipliers derive from the prototype, which the client already has. First sync of a full picture drops from the order of 100 KB to about 10 KB per console.
+The wire carries the recipe, not the geometry. `BlobShapeGen` and `TileOutline` move to `Content.Shared`; the client rolls the walk and traces the outline itself from (prototype, seed). Color derives from the prototype's IFF component, which the client already has. First sync of a full picture drops from the order of 100 KB to about 10 KB per console.
 
 The contact is a small union, and it ships with the `Version` field and the arm tag from day one, both inert, so persistence later is a server-side feature with zero protocol bumps:
 
 | Arm | Payload | When |
 |---|---|---|
 | Pristine | id, version, point, proto, seed | The common case. Client rolls the shape. Version 0 means "pristine roll from seed". |
-| Modified | pristine fields + transform + removed-tiles delta | Rammed (transform only) or partially mined (tile delta). Client rolls, subtracts, re-traces. Nothing produces this arm until persist-modified lands. |
-| Explicit | id, version, point, outline | Fallback for anything not seed-derivable. The v1 format, demoted to the rare arm. |
+| Explicit | id, version, point, outline | Anything not seed-derivable. Nothing ships it today; a blob-restored rock will, with a bumped version. |
+
+A third arm, Modified (pristine roll + removed-tiles delta), was specced alongside the capture
+ladder's tombstone rung and died with it the same day. Clients skip arm values they do not
+understand, so adding an arm later stays a server-side feature.
 
 Rules that come with it:
 
 - **Removes split by meaning.** `Removes` is existence-scope (destroyed, ghost rock): drop from live view *and* chart. `Fades` is view-scope (out of range, map change, materialized handoff): drop from live, keep on the chart. Materialize is a fade because the dormancy round-trip brings the same record id back.
 - **The chart is presentation memory, never authority.** It only ever contains what the server legitimately sent (remembering, not revealing). Server truth always supersedes it; chart-only entries draw visually distinct. The 5-second staleness window blanks the live layer only, so a link hiccup no longer wipes the screen.
-- **Versioning is event-driven, never periodic.** The server's per-(session, console) known-set becomes id → version; the existing diff re-sends on mismatch. The only bump site is unload capture: a rock that came back different writes its delta and increments. Dormant rocks cannot change; materialized rocks are the real grid's problem. At most one bump per rock per visit cycle; a quiet belt versions never.
-- **Bound the modified arm** (the No Man's Sky lesson). A removed-tiles delta past a fixed fraction of the roll collapses into the explicit arm or a plain remove. No record's delta may outgrow the shape it modifies.
-- **Interiors get the seeded-baseline treatment.** Interior stages (ore veins, loot rolls, decoration) salt the record seed, so a rock is one fixed thing per round: revisit it and the same veins sit in the same lobes. Variation survives because every record mints a fresh seed each round, so nothing about layouts is learnable across rounds, and rocks still differ from each other within one. Seeding is identity, not persistence: a seeded re-roll would regrow taken loot, so consumption (mined tiles, looted containers, depleted veins) is captured at unload as a removal delta against the baseline. Rocks do not grow back rock. The baseline is also what makes cheap capture possible at all: without it every touched rock needs a full snapshot; with it, removals tombstone and the ship-save grid serializer is reserved for the rare player-additions case.
+- **Versioning is event-driven, never periodic.** The server's per-(session, console) known-set becomes id → version; the existing diff re-sends on mismatch. The only bump site is unload capture: a rock that came back different writes its blob and increments. Dormant rocks cannot change; materialized rocks are the real grid's problem. At most one bump per rock per visit cycle; a quiet belt versions never.
+- **Interiors get the seeded-baseline treatment.** Interior stages (ore veins, loot rolls, decoration) salt the record seed, so a rock is one fixed thing per round: revisit it and the same veins sit in the same lobes. Variation survives because every record mints a fresh seed each round, so nothing about layouts is learnable across rounds, and rocks still differ from each other within one. Seeding is identity, not persistence: a seeded re-roll would regrow taken loot, so a touched rock is captured at unload instead of re-rolled. Rocks do not grow back rock. The baseline is what makes the common case free: an untouched rock stores nothing at all, and only touched rocks pay the blob (see the capture ladder below).
 - **Reconnect persistence is phase 3, optional.** Serialize the chart to client user data keyed by (server, round id); merge by record id on rejoin; discard on round mismatch, never merge across rounds. Ship export files are the client-side write precedent.
 
 Build order: recipe protocol first (tier 2's tile walk wants the shared shape code anyway), chart layer with the Removes/Fades split second, reconnect file third if wanted.
@@ -145,11 +148,15 @@ per-class split: the capture hook is the record teardown, and a record does not 
 grid was born a wreck or an asteroid.
 
 1. **Untouched** → store nothing; the seed rebuilds it. Free forever.
-2. **Removals only** (mined tiles, taken loot, depleted veins) → tombstone delta against the
-   seeded baseline. Bytes per rock.
-3. **Anything added or mutated** (anchored structures, stashed cargo, plating over rock) → full
-   engine-serializer blob. A station built off an asteroid and a dead-drop crate both land here
-   automatically; "asteroid vs wreck" never enters the decision.
+2. **Touched at all** → full engine-serializer blob. A mined-out lobe, a station built off an
+   asteroid and a dead-drop crate all land here; "asteroid vs wreck" never enters the decision.
+
+The ladder had a middle tombstone rung (removals-only, stored as a delta against the seeded
+baseline) until 2026-07-31. Dropped: honestly classifying "removals only" means re-rolling the
+baseline and diffing the live grid against it at unload, which is a harder machine than blob
+capture itself, and it bought a second capture format, a second restore path and a second test
+surface for the one case (plain mining) the blob already covers in a few compressed KB. One bit
+decides everything now: was this grid ever touched.
 
 Two policies come with the ladder: the **dirty classifier** is event-driven (anchor,
 construction, and reparent-onto-grid events flip a trigger-happy PlayerTouched flag; a false
@@ -187,11 +194,17 @@ What we built is **simulation LOD** (level-of-detail applied to simulation, not 
 
 | Piece | Path |
 |---|---|
-| Describe service | `Content.Server/_Triad/Worldgen/Cells/CellDescribeSystem.cs` |
-| Shape generator | `Content.Server/_Triad/Worldgen/Cells/BlobShapeGen.cs` |
-| Outline trace | `Content.Server/_Triad/Worldgen/Cells/TileOutline.cs` |
+| Describe service + records query | `Content.Server/_Triad/Worldgen/Cells/CellDescribeSystem.cs` |
+| Recipe mint (proto → recipe, single site) | `Content.Server/_Triad/Worldgen/Cells/DebrisRecipe.cs` |
+| Shape generator | `Content.Shared/_Triad/Worldgen/BlobShapeGen.cs` |
+| Outline trace | `Content.Shared/_Triad/Worldgen/TileOutline.cs` |
+| Segment walk (tier 2) | `Content.Shared/_Triad/Worldgen/TileWalk.cs` |
 | Materialize queue | `Content.Server/_Triad/Worldgen/Cells/DebrisMaterializeQueueSystem.cs` |
-| Contact channel | `Content.Server/_Triad/Worldgen/Cells/SensedContactsSystem.cs` |
+| Projectile block (tier 2) | `Content.Server/_Triad/Worldgen/Cells/SensedProjectileBlockSystem.cs` |
+| Contact channel, server | `Content.Server/_Triad/Worldgen/Cells/SensedContactsSystem.cs` |
+| Contact store + chart, client | `Content.Client/_Triad/Worldgen/SensedContactsSystem.cs` |
+| Radar draw passes | `Content.Client/_Triad/Shuttles/UI/ShuttleNavControl.Sensed.cs` |
+| Wire types | `Content.Shared/_Triad/Worldgen/SensedContactsEvents.cs` |
 | CVars | `Content.Shared/_Triad/CCVar/CCVars.Triad.cs` |
 | Tests | `Content.IntegrationTests/Tests/_Triad/Worldgen/` |
 
