@@ -129,9 +129,29 @@ Rules that come with it:
 
 Build order: recipe protocol first (tier 2's tile walk wants the shared shape code anyway), chart layer with the Removes/Fades split second, reconnect file third if wanted.
 
-## Wreck capture methodology (locked 2026-07-31)
+## Debris capture methodology (locked 2026-07-31, reframed same day)
 
-Asteroids are the easy half of persist-modified: interiors are monotonic (mined, looted, depleted), so removal tombstones against the seeded baseline carry them. Wrecks are arbitrary entity state and get the blob treatment. The methodology is inherited wholesale from Hyperion's ship storage (six cycles of live-fire hardening), minus its database, custody, and cross-round concerns, which do not apply to round-scoped records:
+Capture is one escalation ladder every debris grid shares, chosen per record at unload, NOT a
+per-class split: the capture hook is the record teardown, and a record does not care whether its
+grid was born a wreck or an asteroid.
+
+1. **Untouched** → store nothing; the seed rebuilds it. Free forever.
+2. **Removals only** (mined tiles, taken loot, depleted veins) → tombstone delta against the
+   seeded baseline. Bytes per rock.
+3. **Anything added or mutated** (anchored structures, stashed cargo, plating over rock) → full
+   engine-serializer blob. A station built off an asteroid and a dead-drop crate both land here
+   automatically; "asteroid vs wreck" never enters the decision.
+
+Two policies come with the ladder: the **dirty classifier** is event-driven (anchor,
+construction, and reparent-onto-grid events flip a trigger-happy PlayerTouched flag; a false
+positive costs a blob, a false negative loses somebody's base), and the **eviction budget**
+exempts player-built blobs (evict-last or never; only "looted and left" blobs compete). Records
+stay round-scoped: a base on a rock dies with the round exactly like a base on a station, and
+cross-round homesteading would be ship-save territory and a separate decision.
+
+The blob arm's methodology is inherited wholesale from Hyperion's ship storage (six cycles of
+live-fire hardening), minus its database, custody, and cross-round concerns, which do not apply
+to round-scoped records:
 
 - **Engine serializer, never a hand-rolled diff.** In-memory `TrySaveGrid` serialize, SHA-256 of the uncompressed YAML, zstd. Proven ~99% state fidelity on real grids; the hand-rolled diff path is what killed the old ShipVault approach.
 - **Self-contained blobs**: serialize with `MissingEntityBehaviour.Ignore` (the default drags referenced null-space entities into the blob), and detach first: undock anything docked, strip FTL transients.
