@@ -2,6 +2,8 @@
 
 **Status (2026-07-31):** tier 1 (sensed) is built on `feat/worldgen-sensed-tier`, verified live in-game, PR pending. This page is canonical for the vocabulary, the architecture, and the locked decisions. Open work is tracked as GitHub issues on the repo, not here.
 
+**This page is the why.** The how-it-works documentation lives in the [Worldgen Sensed Tier](Worldgen-Sensed-Tier) page family, one page per subsystem. When they disagree, suspect this page has recorded a decision the code has since carried further, and check the commit history.
+
 The problem this solves: the old worldgen decided what the belt contained and spawned the entities in the same breath, on the tick. So the belt could only ever be as big as the server could hold at once, and anything past the load radius simply did not exist, including on radar.
 
 The fix is to split "decide what's out there" from "build it," and only pay for the expensive half when something gets close.
@@ -16,7 +18,7 @@ These terms are pinned. Session over session, code and conversation both use the
 | **describe** | Roll what exists in a cell as pure data. No entity, no grid. Phase 1. |
 | **materialize** | Build the real grid with tiles from a record. Phase 2. |
 | **populate** | Spawn the entities on a materialized grid: wall rocks, ore, loot. Phase 3. |
-| **record** (`DebrisRecord`) | One row of data per rock: position, prototype, seed, outline, radar signature. The whole describe phase exists to mint these. |
+| **record** (`DebrisRecord`) | One row of data per rock: position, prototype, seed, plus the derived shape facts (shaped flag, collision bound). The whole describe phase exists to mint these. No geometry and no detection terms live on it anymore; the client rolls shapes from the seed, and painting is a flat draw gate. |
 | **described cell** (`SensedCellComponent`) | A cell that has been rolled. Holds its records. No component means never rolled. |
 | **seed** | The dice roll frozen into a record at describe time. Guarantees the rock that materializes later is the shape radar promised. |
 | **outline** | The polygon around a rock's tiles, following every notch and bay. What radar draws. The code field is `record.Hull` for legacy reasons; in prose we say outline, never hull, because hull means a ship's body everywhere else in this game. |
