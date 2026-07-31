@@ -29,6 +29,9 @@ These terms are pinned. Session over session, code and conversation both use the
 | **budget / pool** | The per-tick time allowance (`describe_budget_ms`) that all describe work draws from, shared between the sweep's slice and on-demand calls. |
 | **panic range** | Inside this range a dormant rock spawns immediately, budget be damned. |
 | **data space** | Resolving an interaction against the records with plain math, instead of against physics fixtures that only exist for materialized grids. |
+| **recipe** | The compact contact payload (prototype id + seed + version) from which the client re-derives the full shape itself. The wire carries the recipe, not the geometry. |
+| **chart** | The client's per-map store of every contact it was ever sent. Drawn dimmed as "charted, not confirmed". The live view (what the server currently vouches for) stays per console. |
+| **fade** | A view-scope removal: out of range, map change, or materialized handoff. Drops from the live view, stays on the chart. Distinct from a **remove**, which is existence-scope (destroyed, ghost rock) and drops from both. |
 
 The original design doc called the three states Sensed / Present / Detailed. Those names map onto the phase verbs one to one: a rock is *sensed* once described, *present* once materialized, *detailed* once populated. The verbs won because they name the work, not just the state.
 
@@ -91,12 +94,34 @@ All server-only, all live-subscribed (no restart needed).
 
 ## Tier 2 direction: shots vs dormant rocks
 
-The materializing-on-demand instinct (cast a ray, spawn whatever it crosses) is the expensive shape of the idea. The cheap shape, with shipped precedent behind it: **resolve the shot in data space.** Test the projectile's line against record outlines (2D segment-vs-polygon over a handful of records is near free), stop the shot at the intersection, and let materialization be a *consequence* of a confirmed hit rather than a prerequisite for the block.
+The materializing-on-demand instinct (cast a ray, spawn whatever it crosses) is the expensive shape of the idea. The cheap shape, with shipped precedent behind it: **resolve the shot in data space.** Server-side, the collision surface is the record's rolled *tile set*, not its outline polygon: a supercover line walk (DDA) over the tiles is exact, allocation-free, and never needs a polygon at all. Stop the shot at the intersected tile, and let materialization be a *consequence* of a confirmed hit rather than a prerequisite for the block. The outline polygon is thereby 100% client-side display data.
 
 Two follow-on consumers of the same idea:
 
 - **AI pathing.** Drones and autopilot must consult the records, or NPC ships will plot through belts that materialize onto them.
 - **Anything else that ray-casts at range** should ask the records first and physics second.
+
+## Contact protocol v2 (locked 2026-07-31)
+
+The wire carries the recipe, not the geometry. `BlobShapeGen` and `TileOutline` move to `Content.Shared`; the client rolls the walk and traces the outline itself from (prototype, seed). Color and detection multipliers derive from the prototype, which the client already has. First sync of a full picture drops from the order of 100 KB to about 10 KB per console.
+
+The contact is a small union, and it ships with the `Version` field and the arm tag from day one, both inert, so persistence later is a server-side feature with zero protocol bumps:
+
+| Arm | Payload | When |
+|---|---|---|
+| Pristine | id, version, point, proto, seed | The common case. Client rolls the shape. Version 0 means "pristine roll from seed". |
+| Modified | pristine fields + transform + removed-tiles delta | Rammed (transform only) or partially mined (tile delta). Client rolls, subtracts, re-traces. Nothing produces this arm until persist-modified lands. |
+| Explicit | id, version, point, outline | Fallback for anything not seed-derivable. The v1 format, demoted to the rare arm. |
+
+Rules that come with it:
+
+- **Removes split by meaning.** `Removes` is existence-scope (destroyed, ghost rock): drop from live view *and* chart. `Fades` is view-scope (out of range, map change, materialized handoff): drop from live, keep on the chart. Materialize is a fade because the dormancy round-trip brings the same record id back.
+- **The chart is presentation memory, never authority.** It only ever contains what the server legitimately sent (remembering, not revealing). Server truth always supersedes it; chart-only entries draw visually distinct. The 5-second staleness window blanks the live layer only, so a link hiccup no longer wipes the screen.
+- **Versioning is event-driven, never periodic.** The server's per-(session, console) known-set becomes id → version; the existing diff re-sends on mismatch. The only bump site is unload capture: a rock that came back different writes its delta and increments. Dormant rocks cannot change; materialized rocks are the real grid's problem. At most one bump per rock per visit cycle; a quiet belt versions never.
+- **Bound the modified arm** (the No Man's Sky lesson). A removed-tiles delta past a fixed fraction of the roll collapses into the explicit arm or a plain remove. No record's delta may outgrow the shape it modifies.
+- **Reconnect persistence is phase 3, optional.** Serialize the chart to client user data keyed by (server, round id); merge by record id on rejoin; discard on round mismatch, never merge across rounds. Ship export files are the client-side write precedent.
+
+Build order: recipe protocol first (tier 2's tile walk wants the shared shape code anyway), chart layer with the Removes/Fades split second, reconnect file third if wanted.
 
 ## Prior art
 
@@ -106,9 +131,10 @@ What we built is **simulation LOD** (level-of-detail applied to simulation, not 
 |---|---|---|
 | Kerbal Space Program | packed ("on rails") vs unpacked vessels | Unpack-into-occupied-space (our ghost rocks) and load-radius-vs-closing-speed (our velocity lead + panic range) are the two canonical failure modes. Also: pack and unpack distances should differ, or objects on the boundary thrash. |
 | X4: Foundations | low attention vs high attention sectors | Resolve cross-tier interactions against the abstract data; never force the concrete tier to exist just to answer a question. Their bugs all come from the abstract math disagreeing with the concrete sim, so keep the parity pinned by tests. |
-| Space Engineers | voxel data vs voxel physics | Collision against streamed-out asteroids is answered from data, not by spawning the object. Direct precedent for tier 2. |
-| Minecraft | render / simulation / spawn-chunk distances | Machines straddling a tier boundary misbehave; our version is AI pathing across the describe boundary. Also the origin of "chunk loader" as a concept we literally inherited. |
-| No Man's Sky | seed-deterministic generation | The generation algorithm is a compatibility surface. Changing the walk moves worlds under players the moment anything persists. |
+| Space Engineers | voxel data vs voxel physics | Collision against streamed-out asteroids is answered from data, not by spawning the object. Direct precedent for tier 2. Their save format stores only voxel *changes* per touched asteroid; pristine rocks cost nothing on disk forever. That is the pristine/modified union. |
+| Minecraft | render / simulation / spawn-chunk distances | Machines straddling a tier boundary misbehave; our version is AI pathing across the describe boundary. Also the origin of "chunk loader" as a concept we literally inherited. For persistence it is the anti-pattern: chunks persist wholesale once touched, pristine blocks included. |
+| No Man's Sky | seed-deterministic generation | The generation algorithm is a compatibility surface. Changing the walk moves worlds under players the moment anything persists. Their terrain-edit budget evicts old edits when it blows, regenerating terrain under player bases: bound your delta up front. |
+| Unreal (Sweeney 1999), Quake 3, Gaffer On Games | per-object dirty state diffed against a per-client acked baseline | The contact channel's known-set diff is this pattern in miniature, and record versioning is its standard extension. RobustToolbox itself ships it as `LastModifiedTick` + PVS, so the pattern is proven in this exact engine. |
 
 ## Where the code lives
 
