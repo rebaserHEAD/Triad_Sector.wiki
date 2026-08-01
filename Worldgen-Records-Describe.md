@@ -1,17 +1,17 @@
 Describe is the phase that decides **what exists**, as pure data, ahead of and independently of any entity. It runs in `CellDescribeSystem` and produces one `DebrisRecord` per rock. Everything downstream (radar contacts, materialization, shot blocking) reads these records; nothing downstream re-decides them.
 
-Part of the [sensed tier](Worldgen-Sensed-Tier). Design rationale: [Worldgen Presence Tiers Design](Worldgen-Presence-Tiers-Design).
+Part of the [records system](Worldgen-Records). Design rationale: [Worldgen Revamp Design](Worldgen-Revamp-Design).
 
 ## Cells
 
 A cell is one 128 m world chunk entity, minted by the upstream `WorldControllerSystem` (`WorldGen.ChunkSize` feeds the loader radius conversion `ceil(range / ChunkSize) + 1`, which is why raising it is not a free knob; see the design page).
 
-Two components on the cell entity carry the tier's state, with different lifetimes:
+Two components on the cell entity carry the system's state, with different lifetimes:
 
-- **`SensedCellComponent`** marks the cell described and holds its records, keyed by spawn point. It lives as long as the cell entity does (the round, in practice). Its shutdown drains the cell's records out of the flat index, so there is exactly one bookkeeping path.
-- **`LoadedChunkComponent`** comes and goes with load range. Unloading a cell removes this component and tears down debris grids, but touches neither `SensedCellComponent` nor the records: revisiting the same space finds the same rocks.
+- **`CellRecordsComponent`** marks the cell described and holds its records, keyed by spawn point. It lives as long as the cell entity does (the round, in practice). Its shutdown drains the cell's records out of the flat index, so there is exactly one bookkeeping path.
+- **`LoadedChunkComponent`** comes and goes with load range. Unloading a cell removes this component and tears down debris grids, but touches neither `CellRecordsComponent` nor the records: revisiting the same space finds the same rocks.
 
-**Note:** describing is idempotent and one-way per cell per round. A cell with `SensedCellComponent` is never re-rolled, which is the invariant everything else leans on.
+**Note:** describing is idempotent and one-way per cell per round. A cell with `CellRecordsComponent` is never re-rolled, which is the invariant everything else leans on.
 
 ## Sources: what makes space real
 
@@ -23,7 +23,7 @@ Two components on the cell entity carry the tier's state, with different lifetim
 
 Each source centre is led by its map velocity times `describe_lead_s` (default 3 s), so a ship at speed describes the space it is about to be in rather than the space it is leaving.
 
-**Important:** no sensor is ever a source. A `RadarConsole` decides what a screen is *told* (see [Radar Contacts](Worldgen-Sensed-Tier-Radar-Contacts)); it never decides what is out there. This is the tier's founding lesson: when consoles were sources, ghosts, mechs, and hardsuit helmets were minting asteroids. A mutation-tested regression test guards it.
+**Important:** no sensor is ever a source. A `RadarConsole` decides what a screen is *told* (see [Radar Contacts](Worldgen-Records-Radar-Contacts)); it never decides what is out there. This is the system's founding lesson: when consoles were sources, ghosts, mechs, and hardsuit helmets were minting asteroids. A mutation-tested regression test guards it.
 
 ## The sweep
 
@@ -43,13 +43,13 @@ Worth flagging the throughput story: draining a slice per tick rather than once 
 Each surviving point becomes a `DebrisRecord` with a freshly minted `Seed`, and `FillShape` rolls the shape once to set two derived facts:
 
 - **`Shaped`**: the roll produced tiles, so the record gets a radar contact. Non-blob debris (bare spawner markers) stays unshaped and unpainted.
-- **`Bound`**: the farthest tile-corner distance from the blob origin, the coarse gate for [data-space collision](Worldgen-Sensed-Tier-Collision).
+- **`Bound`**: the farthest tile-corner distance from the blob origin, the coarse gate for [data-space collision](Worldgen-Records-Collision).
 
 No outline geometry is kept server-side. The client re-rolls the identical shape from `(Proto, Seed)` through the shared generator; the walk here exists only to size the bound.
 
 ## The record
 
-`DebrisRecord` is the tier's atom. Field by field:
+`DebrisRecord` is the system's atom. Field by field:
 
 | Field | What it is |
 |---|---|
@@ -62,7 +62,7 @@ No outline geometry is kept server-side. The client re-rolls the identical shape
 | `Bound` | Bounding radius of the rolled tiles around `Point`, for collision's coarse gate. |
 | `State` | `Dormant` (data only) or `Materialized` (a grid currently backs it). |
 | `Entity` | The backing grid while materialized, else null. |
-| `Queued`, `BlockedAttempts`, `GaveUp` | Materialize queue bookkeeping; see [Materialize](Worldgen-Sensed-Tier-Materialize). |
+| `Queued`, `BlockedAttempts`, `GaveUp` | Materialize queue bookkeeping; see [Materialize](Worldgen-Records-Materialize). |
 | `ArrivalKey` | Scratch sort key for the queue's ordering pass. Nothing else may read it. |
 
 ## Seeds: identity, not persistence
@@ -91,10 +91,10 @@ Stages keep one rock's rolls from sharing a stream, so adding a roll in one stag
 
 ## The recipe
 
-`DebrisRecipe.TryFrom(EntityPrototype)` is the **single site** where a prototype's `BlobFloorPlanBuilder` parameters become a `SensedProtoRecipe` (radius, placements, draw probability, tileset count). Describe sizing, the contact channel's legend, the collision tile cache, and the tests all roll from recipes minted here, and every recipe roll goes through the one `BlobShapeGen.Roll(rng, recipe)` overload that owns the degenerate-tileset guard.
+`DebrisRecipe.TryFrom(EntityPrototype)` is the **single site** where a prototype's `BlobFloorPlanBuilder` parameters become a `DebrisProtoRecipe` (radius, placements, draw probability, tileset count). Describe sizing, the contact channel's legend, the collision tile cache, and the tests all roll from recipes minted here, and every recipe roll goes through the one `BlobShapeGen.Roll(rng, recipe)` overload that owns the degenerate-tileset guard.
 
 That single mint is what keeps four independent rollers of the same walk on one stream. A builder field that starts mattering to the roll gets picked up here or nowhere.
 
 ## Records queries
 
-The flat `Records` index (id to record) serves the contact channel's per-console diff. The per-cell dictionaries serve the spatial consumers, with cells as the index: `TryQuerySegment` resolves a segment to the first tile-level hit (shots, beams), and `CollectIntersecting` returns every record whose bounding circle touches a box (FTL arrival, NPC steering), tiles never rolled. Full mechanism on the [collision page](Worldgen-Sensed-Tier-Collision).
+The flat `Records` index (id to record) serves the contact channel's per-console diff. The per-cell dictionaries serve the spatial consumers, with cells as the index: `TryQuerySegment` resolves a segment to the first tile-level hit (shots, beams), and `CollectIntersecting` returns every record whose bounding circle touches a box (FTL arrival, NPC steering), tiles never rolled. Full mechanism on the [collision page](Worldgen-Records-Collision).

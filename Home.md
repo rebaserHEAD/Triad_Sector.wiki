@@ -6,13 +6,13 @@ Welcome to the Triad_Sector wiki!
 
 ## System documentation
 
-- [Worldgen Sensed Tier](Worldgen-Sensed-Tier) - the machine map: three phases, knobs, vocabulary, and where the code lives
-  - [Describe](Worldgen-Sensed-Tier-Describe) - sources, the sweep, records, seeds, and recipes
-  - [Materialize](Worldgen-Sensed-Tier-Materialize) - the queue, ghost rocks, teardown, unload grace, interior determinism
-  - [Radar Contacts](Worldgen-Sensed-Tier-Radar-Contacts) - the wire protocol, the server diff, the client chart
-  - [Data-Space Collision](Worldgen-Sensed-Tier-Collision) - the segment walk and shots that stop on dormant rocks
+- [Worldgen Records](Worldgen-Records) - the machine map: three phases, knobs, vocabulary, and where the code lives
+  - [Describe](Worldgen-Records-Describe) - sources, the sweep, records, seeds, and recipes
+  - [Materialize](Worldgen-Records-Materialize) - the queue, ghost rocks, teardown, unload grace, interior determinism
+  - [Radar Contacts](Worldgen-Records-Radar-Contacts) - the wire protocol, the server diff, the client chart
+  - [Data-Space Collision](Worldgen-Records-Collision) - the segment walk and shots that stop on dormant rocks
 
 ## Design documents
 
 - [NPC and Drone AI Rewrite Design](NPC-and-Drone-AI-Rewrite-Design)
-- [Worldgen Presence Tiers Design](Worldgen-Presence-Tiers-Design) - the why behind the sensed tier: locked decisions, prior art, capture ladder
+- [Worldgen Revamp Design](Worldgen-Revamp-Design) - the why behind the records system: locked decisions, prior art, capture ladder

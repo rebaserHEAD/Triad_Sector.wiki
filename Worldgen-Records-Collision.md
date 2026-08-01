@@ -1,6 +1,6 @@
 A dormant rock has no entity and no physics, so without help a shot flies straight through a rock the radar is painting. The collision layer resolves that **in data space**: sweep each ship-weapon projectile's per-tick segment against the record tile sets, kill the shot at the intersection, and let materialization be a *consequence* of the confirmed hit rather than a prerequisite for the block.
 
-Part of the [sensed tier](Worldgen-Sensed-Tier). This is the X4 lesson from the design page: resolve cross-tier interactions against the abstract data; never force the concrete tier to exist just to answer a question.
+Part of the [records system](Worldgen-Records). This is the X4 lesson from the design page: resolve cross-fidelity interactions against the abstract data; never force the concrete form to exist just to answer a question.
 
 ## The load path
 
@@ -14,7 +14,7 @@ flowchart LR
     B --> E[ExpediteHit:<br/>build the rock if cell loaded]
 ```
 
-Server-side, the collision surface is the record's **tile set**, not its outline polygon. A supercover line walk over tiles is exact and allocation-free; the outline is purely client display data. For a pristine record the tiles are the seed roll; for a captured record they are the grid's real tiles rasterized at capture, so a tunnel mined through a rock stays shot-transparent while it is dormant. The painted silhouette and the block surface derive from the same tile set in both cases, which is the agreement the tier is built on.
+Server-side, the collision surface is the record's **tile set**, not its outline polygon. A supercover line walk over tiles is exact and allocation-free; the outline is purely client display data. For a pristine record the tiles are the seed roll; for a captured record they are the grid's real tiles rasterized at capture, so a tunnel mined through a rock stays shot-transparent while it is dormant. The painted silhouette and the block surface derive from the same tile set in both cases, which is the agreement the system is built on.
 
 ## TileWalk
 
@@ -33,7 +33,7 @@ Maps without a world controller fall back to a flat map-filtered walk of the rec
 
 **Important:** ghost rocks never block (`record.GaveUp` is skipped). What radar will not paint must not stop a shot; blocking on something players cannot see is an invisible wall. This is the same single predicate the contact channel filters on, by design.
 
-## SensedProjectileBlockSystem
+## RecordProjectileBlockSystem
 
 The consumer. Every tick it walks entities carrying `ShipWeaponProjectileComponent` (which every Mono ship-artillery round already has; small-arms fire never crosses kilometres of belt and never pays the loop) and sweeps the segment from last tick's position to this tick's.
 
@@ -44,7 +44,7 @@ The consumer. Every tick it walks entities carrying `ShipWeaponProjectileCompone
 
 ## Ship beams: interception, not duplication
 
-Hitscan resolves in one frame with no entity to sweep per tick, so `SensedHitscanBlockSystem` blocks it at the raycast result instead. The upstream pipeline publishes each beam's raycast as a mutable `HitscanRaycastFiredEvent` before damage, visuals, radar, and gathering consume it; the block system runs first for prototypes carrying `ShipWeaponHitscanComponent`, asks `TryQuerySegment` for a data hit along the beam, and on a closer hit truncates `DistanceTried` and nulls `HitEntity`. Every downstream consumer then does the right thing unmodified: damage finds no target, the beam and impact flash draw at the rock face, and the rock's build is expedited exactly like a projectile hit.
+Hitscan resolves in one frame with no entity to sweep per tick, so `RecordHitscanBlockSystem` blocks it at the raycast result instead. The upstream pipeline publishes each beam's raycast as a mutable `HitscanRaycastFiredEvent` before damage, visuals, radar, and gathering consume it; the block system runs first for prototypes carrying `ShipWeaponHitscanComponent`, asks `TryQuerySegment` for a data hit along the beam, and on a closer hit truncates `DistanceTried` and nulls `HitEntity`. Every downstream consumer then does the right thing unmodified: damage finds no target, the beam and impact flash draw at the rock face, and the rock's build is expedited exactly like a projectile hit.
 
 The marker gates the same population the projectile marker does: the SpaceArtillery laser rounds (Phalanx, Apollo and its Prometheus child, Tachyon, Sunder, Gauss). Handheld energy weapons never cross kilometres of belt and never pay the check. One caveat inherits from the pipeline being shared code: a predicting client may briefly draw an overshooting beam, but ship artillery fire is server-driven, so in practice it does not.
 
