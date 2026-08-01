@@ -37,8 +37,10 @@ flowchart LR
     CLIENT --> RADAR[ShuttleNavControl<br/>outline draw passes]
 
     REC -->|on cell load| QUEUE[DebrisMaterializeQueueSystem]
-    QUEUE -->|spawns| GRID[Debris grid entity]
-    GRID -->|unload = rollback| REC
+    QUEUE -->|seed roll or blob restore| GRID[Debris grid entity]
+    GRID -->|unload: untouched = rollback| REC
+    GRID -->|unload: touched| CAPTURE[DebrisCaptureSystem<br/>blob store]
+    CAPTURE -->|restores on next visit| QUEUE
 
     REC -->|segment queries| BLOCK[SensedProjectileBlockSystem +<br/>SensedHitscanBlockSystem]
     BLOCK -->|confirmed hit| QUEUE
@@ -62,6 +64,8 @@ All server-side, under `triad.worldgen.*`:
 | `materialize_panic_range` | `96` | Dormant debris this close to a loader (hull edge, not centre) builds immediately, budget be damned. |
 | `unload_grace_s` | `3` | How long a cell must go unwanted before it unloads. Kills load/unload thrash for ships parked on a cell boundary. `0` restores stock knife-edge unload. Applies on both arms of the master switch. |
 | `contact_adds_per_poll` | `256` | Cap on contacts added per radar poll reply. The rest arrive on later polls; the picture fills over a few frames instead of hitching one. |
+| `capture_budget_mb` | `64` | Memory ceiling for captured debris blobs (a touched rock is a few compressed KB, so this holds thousands). Over budget evicts oldest-first, loudly; a dormant evictee reverts to its seed roll, a still-live one re-arms and recaptures at its next unload. |
+| `capture_budget_ms` | `2` | Capture serialization time per tick. Captures queue at cell unload and drain against this, each grid held against GC until its capture resolves, so a fleet-departure burst spreads over ticks instead of hitching one. |
 
 ## Vocabulary
 
@@ -78,6 +82,8 @@ These terms are pinned. Using them consistently is what keeps the code, the wiki
 | **Recipe** | The blob roll parameters mirrored from a prototype (`SensedProtoRecipe`), minted only by `DebrisRecipe.TryFrom` | |
 | **Chart** | The client's per-map memory of every contact ever legitimately sent | |
 | **Seeded baseline** | What a record re-rolls from `(Proto, Seed)` alone: the untouched rock | |
+| **Touched** | A materialized grid something changed: a tile, an anchor, anything moved under it (containers included), anything aboard clicked | dirty |
+| **Captured** | A record whose touched grid was serialized to a blob at unload; restores as left | persisted |
 
 ## The kill switch
 
@@ -87,7 +93,7 @@ These terms are pinned. Using them consistently is what keeps the code, the wiki
 
 ## Observability
 
-The tier exports Prometheus metrics under `SensedMetrics`: `Records` and `ResidentDebris` gauges (the second reports on both arms of the switch, deliberately, so the tier can be compared against stock), `CellsDescribed` and `ContactsSent` counters, `DescribePass`, `MaterializeBatch`, and `ContactScan` histograms, plus `MaterializeQueueDepth` and `ContactScanRecords`. The contact scan is timed because it is the one deliberately unindexed walk in the tier; if perception cost ever grows teeth, it shows there first.
+The tier exports Prometheus metrics under `SensedMetrics`: `Records` and `ResidentDebris` gauges (the second reports on both arms of the switch, deliberately, so the tier can be compared against stock), `CellsDescribed` and `ContactsSent` counters, `DescribePass`, `MaterializeBatch`, and `ContactScan` histograms, plus `MaterializeQueueDepth` and `ContactScanRecords`. The contact scan is timed because it is the one deliberately unindexed walk in the tier; if perception cost ever grows teeth, it shows there first. The capture store reports `CaptureBlobs` and `CaptureBytes` gauges plus `Captures`, `CaptureEvictions`, `CaptureRestoreFailures`, and `CaptureGiveUps` counters; the last three are alarm bells, not telemetry, and should read zero in production (evictions mean the memory budget is undersized, restore failures and give-ups mean a serializer bug).
 
 ## Where the code lives
 
@@ -98,6 +104,7 @@ The tier exports Prometheus metrics under `SensedMetrics`: `Records` and `Reside
 | Recipe mint (single site) | `Content.Server/_Triad/Worldgen/Cells/DebrisRecipe.cs` |
 | Seed stages + salting | `Content.Server/_Triad/Worldgen/Cells/SeededRandom.cs` |
 | Materialize queue | `Content.Server/_Triad/Worldgen/Cells/DebrisMaterializeQueueSystem.cs` |
+| Capture ladder (blob rung) | `Content.Server/_Triad/Worldgen/Cells/DebrisCaptureSystem.cs` |
 | Projectile block | `Content.Server/_Triad/Worldgen/Cells/SensedProjectileBlockSystem.cs` |
 | Hitscan block | `Content.Server/_Triad/Worldgen/Cells/SensedHitscanBlockSystem.cs` |
 | Ship-beam marker | `Content.Shared/_Triad/Worldgen/ShipWeaponHitscanComponent.cs` |

@@ -48,9 +48,11 @@ A contact (`SensedContactData`) is about 20 bytes: id, version, arm, map positio
 | Arm | Payload | When |
 |---|---|---|
 | `Pristine` | recipe index + seed | The common case. The client rolls the shape itself. Version 0 means "pristine roll from seed". |
-| `Explicit` | outline verbatim, in grid-local tile units | Anything not seed-derivable. Nothing ships it today; a blob-restored rock will, with a bumped version. |
+| `Explicit` | outline verbatim, in grid-local tile units | A captured rock (touched, then unloaded to a blob): the silhouette is traced from the grid's real tiles at capture, so a mined-out rock paints its mined shape. Arrives with a bumped version; the recipe index still rides for color. |
 
 Clients skip arm values they do not understand, so adding an arm later is a server-side feature. (A `Modified` arm was specced for tombstone deltas and died with them; see the design page's capture ladder.)
+
+A captured rock whose outline trace failed is filtered out of the visible set server-side, which reaches clients as a fade: it blocks nothing in data space (the capture installed no tiles), so it must not paint either. The rock itself still exists and materializes from its blob on approach.
 
 ## Server: the diff
 
@@ -83,7 +85,7 @@ The client keeps contact data **exactly once**, in the chart: a per-`MapId` dict
 
 The chart also survives the client itself. A debounced write-behind flushes it to user data every 15 seconds while dirty (`triad_chart_{server_id}.chart`, keyed by the same `server_id` cvar the changelog marker uses), and the first delta of a round merges the file back, **fill-only**: the server's known-set was reset by the reconnect, so everything currently visible re-sends and supersedes the file entry by entry, and what the file contributes is exactly the rocks the reconnected client is no longer near, which is the chart's whole job. Deltas carrying existence-removes flush immediately rather than riding the debounce, because a stale file outliving a crash would resurrect a destroyed rock the server can never re-remove for that session; the sub-second residual window is accepted paper-chart staleness.
 
-The format (`ChartFile`) is a line-based, culture-invariant text file rather than a serializer dependency, because the payload is a private cache whose only acceptable failure mode is "discard and move on": a bad line is skipped, a bad header or a round mismatch discards the whole file, and only Pristine-arm contacts are persisted (everything they need re-derives from recipe and seed, including color and outline). Round scoping is absolute; a chart never crosses rounds.
+The format (`ChartFile`) is a line-based, culture-invariant text file rather than a serializer dependency, because the payload is a private cache whose only acceptable failure mode is "discard and move on": a bad line is skipped, a bad header or a round mismatch discards the whole file, and only Pristine-arm contacts are persisted (everything they need re-derives from recipe and seed, including color and outline). Explicit-arm contacts (captured rocks) deliberately do not ride the file: their geometry is server truth, not re-derivable, and a reconnected client gets them back on its first poll in range like any other add. The gap is one dim underlay entry for an out-of-range captured rock until it is next visited, which is paper-chart staleness of the accepted kind. Round scoping is absolute; a chart never crosses rounds.
 
 ### Shape derivation
 

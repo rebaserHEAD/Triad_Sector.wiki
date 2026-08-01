@@ -14,7 +14,7 @@ flowchart LR
     B --> E[ExpediteHit:<br/>build the rock if cell loaded]
 ```
 
-Server-side, the collision surface is the record's rolled **tile set**, not its outline polygon. A supercover line walk over tiles is exact and allocation-free; the outline is purely client display data.
+Server-side, the collision surface is the record's **tile set**, not its outline polygon. A supercover line walk over tiles is exact and allocation-free; the outline is purely client display data. For a pristine record the tiles are the seed roll; for a captured record they are the grid's real tiles rasterized at capture, so a tunnel mined through a rock stays shot-transparent while it is dormant. The painted silhouette and the block surface derive from the same tile set in both cases, which is the agreement the tier is built on.
 
 ## TileWalk
 
@@ -26,7 +26,7 @@ Server-side, the collision surface is the record's rolled **tile set**, not its 
 
 1. **Cells are the spatial index.** Only cells overlapping the segment's bounding box, enlarged by one cell of slack (which exceeds any shipping rock's `Bound`), are consulted. A per-tick projectile segment touches one or two cells holding a handful of records; the flat record index is never walked on worldgen maps.
 2. **Coarse gate.** A record whose centre sits farther from the segment than `Bound` cannot be touched, and its tile set is never rolled.
-3. **Tile cache.** Rolled tile sets are cached per record id, filled the first time a query actually reaches a record's fine test and dropped when the record's cell retires, so the cache only ever holds rocks something interacted with.
+3. **Tile cache.** Tile sets are cached per record id, filled the first time a query reaches a record's fine test and dropped when the record's cell retires, so the cache only ever holds rocks something interacted with. Captured records never re-roll on a miss: their entry is whatever capture installed, and a missing one is the trace-failure valve, which blocks nothing on purpose.
 4. **Best hit wins.** Among candidates, lowest entry `t` along the segment.
 
 Maps without a world controller fall back to a flat map-filtered walk of the record index. In practice only non-worldgen maps land there and they hold few or no records; the branch chiefly serves tests that inject records directly.

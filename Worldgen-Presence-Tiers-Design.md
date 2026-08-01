@@ -128,7 +128,7 @@ The contact is a small union, and it ships with the `Version` field and the arm 
 | Arm | Payload | When |
 |---|---|---|
 | Pristine | id, version, point, proto, seed | The common case. Client rolls the shape. Version 0 means "pristine roll from seed". |
-| Explicit | id, version, point, outline | Anything not seed-derivable. Nothing ships it today; a blob-restored rock will, with a bumped version. |
+| Explicit | id, version, point, outline | Anything not seed-derivable. Ships since capture landed (2026-07-31): a captured rock re-sends on this arm with its as-captured silhouette and a bumped version. |
 
 A third arm, Modified (pristine roll + removed-tiles delta), was specced alongside the capture
 ladder's tombstone rung and died with it the same day. Clients skip arm values they do not
@@ -145,7 +145,14 @@ Rules that come with it:
 
 Build order as executed: recipe protocol first (tier 2's tile walk wanted the shared shape code anyway), chart layer with the Removes/Fades split second, reconnect file third.
 
-## Debris capture methodology (locked 2026-07-31, reframed same day)
+## Debris capture methodology (locked 2026-07-31, reframed same day, BUILT same day)
+
+**Status: shipped.** `DebrisCaptureSystem` implements the ladder below; the mechanism lives on
+the [Materialize page](Worldgen-Sensed-Tier-Materialize#capture-the-second-rung). This section
+stays the decisions record. The forcing function for building it on the same branch: the seed
+re-roll restores *consumed* state, which is an unload/reload duplication loop for anything
+lootable (ammo, ore, wreck salvage), and shipping the tier with a known infinite-ammo farm
+undercuts its own law.
 
 Capture is one escalation ladder every debris grid shares, chosen per record at unload, NOT a
 per-class split: the capture hook is the record teardown, and a record does not care whether its
@@ -162,24 +169,42 @@ capture itself, and it bought a second capture format, a second restore path and
 surface for the one case (plain mining) the blob already covers in a few compressed KB. One bit
 decides everything now: was this grid ever touched.
 
-Two policies come with the ladder: the **dirty classifier** is event-driven (anchor,
-construction, and reparent-onto-grid events flip a trigger-happy PlayerTouched flag; a false
-positive costs a blob, a false negative loses somebody's base), and the **eviction budget**
-exempts player-built blobs (evict-last or never; only "looted and left" blobs compete). Records
-stay round-scoped: a base on a rock dies with the round exactly like a base on a station, and
-cross-round homesteading would be ship-save territory and a separate decision.
+Two policies come with the ladder. The **dirty classifier** as built is event-driven and
+trigger-happy across four trigger families: tile changes; anchor state changes (which is what
+pure wall-mining raises); re-parenting *under* the grid, checked at grid altitude rather than
+direct-parent altitude because container looting reparents crate-to-hand and the grid never
+appears as either parent (an adversarial review round proved the direct-parent check missed
+every container transfer, i.e. the exact crate-refill dupe the ladder exists to close); and the
+click-interaction funnel (activate / interact-using / interact-hand on anything aboard), which
+catches in-place depletion like siphoned canisters and drained batteries that move no tile,
+anchor or parent. Verb-only mutations with no click remain the known gap. A false positive
+costs a blob, a false negative regenerates loot or loses somebody's base. Captures themselves
+queue at unload and drain under `capture_budget_ms` (default 2), each queued grid holding
+itself against the GC until its capture succeeds or exhausts three retries
+(`ss14_sensed_capture_giveups_total` counts the losers, loudly). The **eviction budget**
+(`capture_budget_mb`, default 64) evicts oldest-first (priority queue) with a loud log and a
+metric; evicting a blob whose rock is currently materialized re-arms that grid's Touched flag
+so the next unload recaptures from live state instead of silently reverting to pristine. The
+designed player-built exemption (evict-last or never) is deliberately NOT built yet, because
+the default budget holds thousands of blobs and any eviction at all is a misconfiguration
+signal first. If `ss14_sensed_capture_evictions_total` ever moves in production, build the
+exemption then. Records stay round-scoped: a base on a rock dies with the round exactly like a
+base on a station, and cross-round homesteading would be ship-save territory and a separate
+decision. Records also follow their grids: a rock rammed across a chunk boundary migrates its
+record to the cell it actually occupies, or destroyed-in-play kills misfile as routine unloads
+and resurrect from stale blobs.
 
-The blob arm's methodology is inherited wholesale from Hyperion's ship storage (six cycles of
-live-fire hardening), minus its database, custody, and cross-round concerns, which do not apply
-to round-scoped records:
+The blob arm's methodology is inherited from Hyperion's ship storage (six cycles of live-fire
+hardening), minus its database, custody, and cross-round concerns, which do not apply to
+round-scoped records. Where the build deviated, the deviation and its reason are inline:
 
-- **Engine serializer, never a hand-rolled diff.** In-memory `TrySaveGrid` serialize, SHA-256 of the uncompressed YAML, zstd. Proven ~99% state fidelity on real grids; the hand-rolled diff path is what killed the old ShipVault approach.
-- **Self-contained blobs**: serialize with `MissingEntityBehaviour.Ignore` (the default drags referenced null-space entities into the blob), and detach first: undock anything docked, strip FTL transients.
-- **Strip our own round-scoped markers** or mark them `[UnsavedComponent]`: `SensedDebrisComponent` (carries the record reference) and `OwnedDebrisComponent` (placer bookkeeping) must never ride a blob.
-- **Warm-grid seams** (the engine loader assumes cold saves): edge-triggered activation does not re-fire on load (gravity generators are the one audited true instance); MapInit-gated wiring needs a rehydration pass; off-component state (sealed-room gas) needs a sidecar; `[DataField]` NetEntity fields rot on reload even within a round (EntityUids remap, NetEntities do not).
-- **Validate before trusting**: scratch-deserialize and per-prototype multiset diff before the blob is committed. A `components:`/`missingComponents:` dupe loads on Release but debug-asserts the whole grid load dead on dev builds.
-- **Round-scoped store**: blobs live in server memory keyed by record id, capped, LRU-evicted by last visit; an evicted wreck collapses back to its pristine seeded roll. Bounded forgetting, per the No Man's Sky rule.
-- **Wrong donor warning**: this fork's own `_NF`/`_HL` ship-save pipeline (deny-by-default purge, strip-and-refill sanitizer) is deliberately lossy to normalize ships for cold storage. Wreck capture wants warm fidelity with loose loot preserved; copy the Hyperion path, not the sanitizer.
+- **Engine serializer, never a hand-rolled diff.** As built: in-memory `SerializeEntitiesRecursive` (the same call the shipyard save path uses), Deflate instead of zstd (framework-native, no new dependency, and a rock is a few KB either way), and no SHA-256: the hash existed to detect tampering on blobs that crossed a trust boundary into a database and back, and these never leave server memory. The load-bearing rule (never diff by hand) transferred intact.
+- **Self-contained blobs**: serialize with `MissingEntityBehaviour.Ignore` (the default drags referenced null-space entities into the blob). Debris has nothing to detach: rocks do not dock, and the one aboard-state hazard, a minded entity, skips capture entirely rather than riding a blob.
+- **Strip our own round-scoped markers** or mark them `[UnsavedComponent]`: `SensedDebrisComponent` (carries the record reference and the Touched flag) and `OwnedDebrisComponent` (placer bookkeeping) must never ride a blob. Both were marked in advance of the build.
+- **Warm-grid seams** (the engine loader assumes cold saves): the one seam that decides the dupe question is audited and closed by the engine itself: the serializer stamps `mapInit` per entity, the deserializer restores lifestage without re-running init, and `RecursiveMapInit` skips an initialized root outright, so no fill or spawner re-rolls on restore. The **edge-triggered activation** seam from Hyperion's watch list then fired on the very first round-trip test run: `BlobFloorPlanBuilderSystem` builds on `ComponentStartup`, startup fires for deserialized entities too, and the component rides back in from the prototype, so restored grids got the seed shape re-rolled over their chunk data. Closed with an already-built guard (a grid with chunks is built, whoever built it). The remaining seams (MapInit-gated wiring rehydration, sealed-gas sidecars, NetEntity DataField rot) were ship-lifecycle findings that debris content barely exercises; they stay a watch list validated by the round-trip test rather than pre-built machinery.
+- **Validate before trusting**: as built, the per-capture scratch-deserialize is replaced by a loud restore-failure valve (fall back to the pristine roll, revert the projections so paint matches spawn, count it in `ss14_sensed_capture_restore_failures_total`) plus a CI round-trip test. The scratch pass earned its cost on blobs a client could feed the server; a server-only store cannot be fed.
+- **Round-scoped store**: blobs live in server memory keyed by record id, budget-capped, evicted oldest-first; an evicted rock collapses back to its pristine seeded roll. Bounded forgetting, per the No Man's Sky rule.
+- **Wrong donor warning**: this fork's own `_NF`/`_HL` ship-save pipeline (deny-by-default purge, strip-and-refill sanitizer) is deliberately lossy to normalize ships for cold storage. Wreck capture wants warm fidelity with loose loot preserved, and the build took only the serializer profile from it, not the sanitizer.
 
 ## Prior art
 
