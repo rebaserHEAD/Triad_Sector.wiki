@@ -16,3 +16,7 @@ Welcome to the Triad_Sector wiki!
 
 - [NPC and Drone AI Rewrite Design](NPC-and-Drone-AI-Rewrite-Design)
 - [Worldgen Revamp Design](Worldgen-Revamp-Design) - the why behind the records system: locked decisions, prior art, capture ladder
+
+## Backlog
+
+- [Potential Future Projects](Potential-Future-Projects) - parked work with its measurements and branch state, written so it can be picked up cold
