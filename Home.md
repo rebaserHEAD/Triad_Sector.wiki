@@ -15,6 +15,7 @@ Welcome to the Triad_Sector wiki!
 ## Design documents
 
 - [NPC and Drone AI Rewrite Design](NPC-and-Drone-AI-Rewrite-Design)
+- [Worldgen LOD Substrate Design](Worldgen-LOD-Substrate-Design) - the second iteration: records as the object, grids as a level of detail, three layers, persistence and streaming
 - [Worldgen Revamp Design](Worldgen-Revamp-Design) - the why behind the records system: locked decisions, prior art, capture ladder
 
 ## Backlog

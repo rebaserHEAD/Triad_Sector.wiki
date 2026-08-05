@@ -2,6 +2,8 @@ The records system is Triad's worldgen presence model: debris **exists as data b
 
 This page is the map of the machine. Each subsystem has its own page with the full mechanism; the design rationale and locked decisions live in [Worldgen Revamp Design](Worldgen-Revamp-Design).
 
+> **This page describes what runs today.** The next iteration reframes records as the authoritative object with grids as a level of detail, and reworks persistence, streaming and identity around that. See [Worldgen LOD Substrate Design](Worldgen-LOD-Substrate-Design).
+
 ## The three phases
 
 Space around anything present becomes real in three concentric stages. Each phase has one job and one range.
