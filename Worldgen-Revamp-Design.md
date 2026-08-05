@@ -1,6 +1,8 @@
 # Worldgen Revamp — Design
 
-**Status (2026-08-01):** phase one (records, data-space collision, capture) is built on `feat/worldgen-records`, verified live in-game, PR pending. This page is canonical for the vocabulary, the architecture, and the locked decisions. Open work is tracked as GitHub issues on the repo, not here.
+> **Steering has moved.** [Worldgen LOD Substrate Design](Worldgen-LOD-Substrate-Design) is where the system is going: records become the authoritative object with grids as a level of detail, and persistence becomes record state rather than a cache with an eviction policy. Read that page for direction. This page stays canonical for **phase one** as built, and several decisions below have since been superseded there.
+
+**Status (2026-08-01):** phase one (records, data-space collision, capture) is built on `feat/worldgen-records`, verified live in-game, PR pending. This page is canonical for phase one's vocabulary, architecture, and locked decisions. Open work is tracked as GitHub issues on the repo, not here.
 
 **This page is the why.** The how-it-works documentation lives in the [Worldgen Records](Worldgen-Records) page family, one page per subsystem. When they disagree, suspect this page has recorded a decision the code has since carried further, and check the commit history.
 
