@@ -58,7 +58,7 @@ No outline geometry is kept server-side. The client re-rolls the identical shape
 | `Proto` | Debris prototype id. |
 | `Seed` | The identity of the rock. Every procedural roll derives from it, directly or salted. |
 | `Shaped` | Whether the shape roll produced tiles (the radar send gate). |
-| `Version` | Bumped when client-facing data changes. Nothing bumps it yet; the bump site, when debris persistence lands, is unload capture. |
+| `Version` | Bumped when client-facing data changes. Capture (`ApplyCapture`) and its restore-failure fallback (`RevertCapture`) are the bump sites today. |
 | `Bound` | Bounding radius of the rolled tiles around `Point`, for collision's coarse gate. |
 | `State` | `Dormant` (data only) or `Materialized` (a grid currently backs it). |
 | `Entity` | The backing grid while materialized, else null. |
@@ -72,7 +72,7 @@ The seeding law has two halves that must not be confused:
 - **Within a round**, a rock is one fixed thing. Shape, sprite variants, and loot markers all derive from `Seed`, so a rock that unloads and reloads comes back identical. Rocks do not grow back rock: unload is a rollback of the *entities*, never a re-roll of the *decision*.
 - **Across rounds**, everything re-rolls. Seeds are minted fresh (`_random.Next()`) at describe time, so no layout is learnable between rounds and players cannot farm known rocks.
 
-Seeding alone is not persistence: a seeded re-roll would regrow taken loot. Consumption capture is a separate, future mechanism (the capture ladder on the design page).
+Seeding alone is not persistence: a seeded re-roll would regrow taken loot. Consumption capture is a separate mechanism (the capture ladder on the design page).
 
 ### Stages and salting
 
