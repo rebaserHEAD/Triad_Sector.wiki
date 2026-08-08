@@ -9,6 +9,16 @@ Pages are grouped by kind, and each one opens with a status line saying how far 
 
 - [Running the Edison Supermatter](Running-the-Edison-Supermatter) - complete plant manual: power, gases, AME fuel, and not exploding
 
+## Reference
+
+- [Ship Save System Pipeline](Ship-Save-System-Pipeline) - the ordered save and load paths, every gate, and the files each side writes
+- [Ship Save System Filtering](Ship-Save-System-Filtering) - every rule deciding what a saved ship keeps, in both filter layers
+- [Ship Save System Tamper Protection](Ship-Save-System-Tamper-Protection) - the signing envelope, the key store, the load decision, and the audit trail
+
+## Explanation
+
+- [Ship Save System](Ship-Save-System) - how a deeded ship becomes a file and comes back, and why the pipeline is shaped that way
+
 ## Design
 
 - [NPC and Drone AI Rewrite Design](NPC-and-Drone-AI-Rewrite-Design) - clean-sheet HTN rewrite plus the tiered orchestration layer
