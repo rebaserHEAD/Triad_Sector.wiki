@@ -162,7 +162,7 @@ Where a thing goes, in the order the questions should be asked.
 | Teaching a player how to play | the in-game guidebook |
 | A per-branch review, a PR body, or session working notes | out of tree, not here |
 
-**Issues track work. The wiki tracks thinking.** An issue says who is doing what and whether it is done. The wiki says what the thing is, why it is shaped that way, and what we measured. When both exist, the issue links to the wiki page and the wiki page does not restate the issue's state, because that copy will be wrong within a week.
+**Issues track work. The wiki tracks thinking.** An issue says who is doing what and whether it is done. The wiki says what the thing is, why it is shaped that way, and what we measured. When both exist, the issue links to the wiki page and the wiki page does not restate the issue's state, because that copy will be wrong within a week. How to write the issue itself is covered by [Issue Standards](Issue-Standards).
 
 A parked project needs a backlog entry even if it also has a design page. The entry is what makes it findable; the design page is what makes it resumable.
 

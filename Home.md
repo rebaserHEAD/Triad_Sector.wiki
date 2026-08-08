@@ -30,3 +30,4 @@ Pages are grouped by kind, and each one opens with a status line saying how far 
 ## Meta
 
 - [Documentation Standards](Documentation-Standards) - page kinds, status ladder, house style, and the publish checklist
+- [Issue Standards](Issue-Standards) - how to write a finding on the tracker: provenance, confidence vocabulary, and the body skeleton
