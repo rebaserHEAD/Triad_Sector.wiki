@@ -8,9 +8,15 @@ Pages are grouped by kind, and each one opens with a status line saying how far 
 ## Guides
 
 - [Running the Edison Supermatter](Running-the-Edison-Supermatter) - complete plant manual: power, gases, AME fuel, and not exploding
+- [Authoring an NPC Brain](Authoring-an-NPC-Brain) - the recipe for a new mob behavior or drone, and the traps that look like bugs
 
 ## Reference
 
+- [NPC AI HTN Core](NPC-AI-HTN-Core) - blackboard, compounds, operators, the planner, the update loop, sleep and wake, debug surface
+- [NPC AI Utility Queries](NPC-AI-Utility-Queries) - how a target gets picked: gatherers, filters, considerations, curves, and the scoring maths
+- [NPC AI Factions](NPC-AI-Factions) - the relation model, per-entity exceptions, and how ship IFF is wired
+- [NPC AI Mob Behavior](NPC-AI-Mob-Behavior) - context steering, pathfinding, combat, and the mob brain roster
+- [NPC AI Ship Drones](NPC-AI-Ship-Drones) - ship steering and gunnery, every knob, the brain catalog, where drones spawn
 - [Ship Save System Pipeline](Ship-Save-System-Pipeline) - the ordered save and load paths, every gate, and the files each side writes
 - [Ship Save System Filtering](Ship-Save-System-Filtering) - every rule deciding what a saved ship keeps, in both filter layers
 - [Ship Save System Tamper Protection](Ship-Save-System-Tamper-Protection) - the signing envelope, the key store, the load decision, and the audit trail
@@ -22,6 +28,7 @@ Pages are grouped by kind, and each one opens with a status line saying how far 
 
 ## Explanation
 
+- [NPC AI](NPC-AI) - one brain and two bodies: how everything that thinks shares a planner, and where that seam leaks
 - [Ship Save System](Ship-Save-System) - how a deeded ship becomes a file and comes back, and why the pipeline is shaped that way
 - [World Generation](World-Generation) - what fills the sector, when each producer runs, and why the lifetimes are split the way they are
 
