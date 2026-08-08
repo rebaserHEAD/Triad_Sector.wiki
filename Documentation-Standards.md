@@ -21,9 +21,9 @@ Five kinds. Every page is exactly one of them.
 | Kind | Answers | Reader is | Voice | Example |
 |---|---|---|---|---|
 | **Guide** | "How do I…?" | at work, doing | second person, imperative | [Running the Edison Supermatter](Running-the-Edison-Supermatter) |
-| **Reference** | "What is…?" | at work, checking a fact | neutral, declarative | [Records: Describe](Worldgen-Records-Describe) |
-| **Explanation** | "Why…?" | away from the keyboard | discursive, may hold opinion | [Worldgen Records](Worldgen-Records) |
-| **Design** | "What should we build?" | deciding | first person plural, argued | [Worldgen LOD Substrate Design](Worldgen-LOD-Substrate-Design) |
+| **Reference** | "What is…?" | at work, checking a fact | neutral, declarative | none live today |
+| **Explanation** | "Why…?" | away from the keyboard | discursive, may hold opinion | none live today |
+| **Design** | "What should we build?" | deciding | first person plural, argued | [NPC and Drone AI Rewrite Design](NPC-and-Drone-AI-Rewrite-Design) |
 | **Index** | "Where is…?" | navigating | terse | [Home](Home), [Potential Future Projects](Potential-Future-Projects) |
 
 ### Guide
@@ -60,7 +60,7 @@ Explanation is the only kind that may argue. It carries the why: history, constr
 A design page is a proposal, a decision, or a record of one. It is the only kind allowed to describe something that does not exist.
 
 - **If it is not built, it is a Design page.** This is the rule that resolves most placement doubt. An explanation of a system nobody has written is a design.
-- Title it after the system plus "Design": "Worldgen LOD Substrate Design".
+- Title it after the system plus "Design": "NPC and Drone AI Rewrite Design".
 - It states decisions as locked or open, and it records what was rejected **with the measurement that killed it**. Negative results are the most valuable content on this wiki, because they stop the next person spending a week re-deriving them.
 - It carries a status from the ladder below and it is expected to move.
 
@@ -85,7 +85,7 @@ Diátaxis's compass, applied to a paragraph or to a whole page:
 
 Then one more question, which sits outside the compass entirely: **does the thing exist?** If not, it is a Design page regardless of where the compass points.
 
-If a draft resists the compass, it is almost always two pages. Split it. The Records family is the worked example: the hub is Explanation, the four subpages are Reference, the revamp and LOD pages are Design, and none of them duplicate each other.
+If a draft resists the compass, it is almost always two pages. Split it. A shipped subsystem usually ends up as three: an Explanation hub carrying the why, the vocabulary, and how the pieces hook together; one Reference page per moving part; and the Design page it grew out of, kept as the record of the decision. None of the three restates another.
 
 ## Status
 
@@ -117,8 +117,8 @@ The first lines of every page, before the opening paragraph, in this order. No b
 ```
 **Status:** committed
 **Verified:** 2026-08-07 against `upstream/main` @ `fc4951a`
-**Scope:** the substrate carrying worldgen debris. Not POIs, dungeons or player ships.
-**Supersedes:** [Worldgen Revamp Design](Worldgen-Revamp-Design)
+**Scope:** the Edison plant loop, from crystal to the three outputs. General atmospherics is out of scope.
+**Supersedes:** [Page Title](Page-File-Name)
 ```
 
 | Field | Required on | Content |
@@ -133,7 +133,7 @@ Then a blank line, then the opening paragraph, then any banner.
 A **banner** is a blockquote directly under the opening paragraph, used only for direction and supersession. It opens with a bold sentence:
 
 ```
-> **Read this page for direction.** [Worldgen Records](Worldgen-Records) describes the system that runs today.
+> **Read this page for direction.** [Page Title](Page-File-Name) describes the system that runs today.
 ```
 
 ## Verification
@@ -220,7 +220,7 @@ Required sections per kind. Add more freely; do not drop these.
 `Title-Case-Words-Hyphenated.md`. GitHub renders the file name as the page title, converting hyphens to spaces.
 
 - Capitalize the first word and every principal word. Leave articles, prepositions, and conjunctions lowercase: `Running-the-Edison-Supermatter`.
-- Subpages carry the parent as a prefix: `Worldgen-Records-Describe`.
+- Subpages carry the parent as a prefix: a subpage of `Foo-Records` is `Foo-Records-Describe`.
 - No dates, no numbers, no underscores, no abbreviations that are not already used in the code.
 
 ### Headings
@@ -229,7 +229,7 @@ Required sections per kind. Add more freely; do not drop these.
 - H2 for sections, H3 for subsections. **Never H4.** If you need one, the page should be split.
 - Sentence case: "Where the code lives", not "Where The Code Lives".
 - One concept per heading. No numbered headings; ordered procedures use numbered lists inside a heading.
-- Headings that need a separator use a colon: "Records: Describe". Never a dash.
+- Headings that need a separator use a colon: "Phase 0: no-regrets fixes". Never a dash.
 
 ### The opening paragraph
 
@@ -257,13 +257,13 @@ The default shape for three or more parallel items.
 ### Code, paths, and identifiers
 
 - Backtick every path, type, member, cvar, prototype id, component name, and YAML key.
-- Paths are repo-relative from the repo root: `Content.Server/_Triad/Worldgen/Cells/DebrisRecord.cs`.
+- Paths are repo-relative from the repo root: `Content.Server/_EE/Systems/SupermatterSystem.Processing.cs`.
 - Fenced blocks get a language tag. Keep them short; a fenced block is an illustration, not an appendix.
 - Never paste a whole file. Cite the path and quote the three lines that matter.
 
 ### Links
 
-- Internal links use the page file name, no extension, no URL: `[Worldgen Records](Worldgen-Records)`.
+- Internal links use the page file name, no extension, no URL: `[Running the Edison Supermatter](Running-the-Edison-Supermatter)`.
 - Link text is the page's real title or a natural noun phrase. Never "here", never "this page", never a bare URL.
 - Link on first mention in a section, not on every mention.
 - External links use the full https URL and are only used for sources, upstream repos, and specifications.
@@ -344,13 +344,13 @@ Home lists every live page exactly once, grouped by kind, each with a one-line h
 The wiki repo uses lowercase scope prefixes and an imperative mood, matching the fork's convention:
 
 ```
-worldgen: drop the tier brand, the records are the system
 edison: re-verify the payout curve against main
+npc: split Phase 0 into shipped and remaining
 backlog: fold the radiator entry, shipped as #441
 meta: add the documentation standard
 ```
 
-Scope is the page family (`worldgen`, `records`, `edison`, `backlog`, `meta`). One logical change per commit. Pull before you write: other sessions edit this wiki.
+Scope is the page family (`edison`, `npc`, `backlog`, `meta`). One logical change per commit. Pull before you write: other sessions edit this wiki.
 
 ## Before you publish
 
