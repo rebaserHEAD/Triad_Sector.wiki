@@ -1,8 +1,10 @@
 **Status:** parked
-**Verified:** 2026-08-07 against `origin/main`. Three Phase 0 fixes shipped 2026-07-11; nothing else here is built.
+**Verified:** 2026-08-07 against `origin/main`. Three Phase 0 fixes shipped 2026-07-11; nothing else here is built. The IFF bullet under Why rewrite was corrected 2026-08-08 against `origin/main` @ `ec7d1b0096`; the rest of the page has not been re-checked since 2026-08-07.
 **Scope:** the content-side NPC and ship drone AI plus the orchestration layer above it. Upstream HTN stays in place for every archetype that has not migrated.
 
 This page is the working design for rebuilding our NPC and ship drone AI. It exists so the next person who touches AI code has a map, a contract, and a way to verify they didn't break anything. The current system is largely untouched because nobody can predict what a change will break. Fixing that is a design goal, not a side effect.
+
+**What runs today is documented separately**, starting at [NPC AI](NPC-AI) and continuing through [NPC AI HTN Core](NPC-AI-HTN-Core), [NPC AI Utility Queries](NPC-AI-Utility-Queries), [NPC AI Factions](NPC-AI-Factions), [NPC AI Mob Behavior](NPC-AI-Mob-Behavior), and [NPC AI Ship Drones](NPC-AI-Ship-Drones). Read those for the current shape; read this one for where it should go.
 
 Resumption notes and the branch state live in [Potential Future Projects](Potential-Future-Projects).
 
@@ -18,7 +20,7 @@ The problems are structural, not cosmetic. All of these are verified against cur
 - **The planner re-decomposes the entire tree every cycle.** The early-out that would skip planning when the existing plan is still best is an unimplemented TODO in `HTNPlanJob.cs`. Ship AI sets `ConstantlyReplan`, so every drone replans everything every ~0.45s and usually discards the result. Each decomposition also shallow-clones the whole blackboard.
 - **"Off-thread" planning is not off-thread.** The `JobQueue(0.004)` time-slices planning onto the main tick. It smooths spikes; it relieves nothing.
 - **Failures jump containment.** If a planning job throws, `HTNSystem.UpdateNPC` removes the NPC's brain and then **rethrows into the system update**. One malformed compound or operator exception costs, at minimum, every other NPC's update that frame.
-- **No IFF.** `NearbyNpcTargetsQuery` picks the nearest `ShipNpcTarget` with no faction check (two separate `TODO: factions` comments in the tree). Two armed NPC ships always fight. Escorts, wingmen, and neutral traffic are not expressible.
+- **Only negative IFF.** This originally read "no IFF"; PR #332 fixed the hard part, and `NearbyNpcTargetsQuery` now skips targets friendly to the querying entity or to its grid. What is still missing is positive allegiance: a friendly faction makes a drone ignore you, and there is no way to express "defend this grid". Neutral traffic is expressible now, escorts and wingmen are not.
 - **No idle behavior.** A drone with no target has a failing plan and coasts on residual momentum. Any patrol or wander behavior must be built from scratch.
 - **Steering and gunnery run per tick per drone outside the NPC update throttle.** `NPCMaxUpdates` bounds the brains only.
 
