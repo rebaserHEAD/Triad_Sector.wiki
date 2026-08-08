@@ -1,4 +1,6 @@
-# Running the Edison Supermatter
+**Status:** committed
+**Verified:** 2026-07-21, full crystal-loop audit against `feat/edison-rework`, since merged to `main` as PR #339 and PR #383
+**Scope:** the Edison plant loop, from crystal to the three outputs. General atmospherics is out of scope.
 
 The Edison Power Plant is built around a supermatter crystal: a reactor that turns gas chemistry into power, radiation, and heat. Run well, the plant produces three sellable or usable products at once. Run badly, it produces one crater.
 

@@ -1,8 +1,10 @@
-# NPC and Drone AI Rewrite — Design
+**Status:** parked
+**Verified:** 2026-08-07 against `origin/main`. Three Phase 0 fixes shipped 2026-07-11; nothing else here is built.
+**Scope:** the content-side NPC and ship drone AI plus the orchestration layer above it. Upstream HTN stays in place for every archetype that has not migrated.
 
 This page is the working design for rebuilding our NPC and ship drone AI. It exists so the next person who touches AI code has a map, a contract, and a way to verify they didn't break anything. The current system is largely untouched because nobody can predict what a change will break. Fixing that is a design goal, not a side effect.
 
-Status: **design parked, not started**. Phase 0 items are individually shippable today.
+Resumption notes and the branch state live in [Potential Future Projects](Potential-Future-Projects).
 
 ## Why rewrite
 
@@ -118,7 +120,7 @@ Contributors never write threading code; the scheduler owns all of it. Three sur
 
 - **Pure stage functions.** A sensor or solver is snapshot in, result out. No parallel primitives, no thread decisions, and no system injection into compute-stage code; only actuators receive real systems. The stage signature is the threading contract, enforced by the compiler.
 - **Declared inputs, not gather code.** Sensors declare what they need ("candidates with component X within range R", "LOS to my candidates") and the framework's gather phase fulfills the requests on the main thread. This is the Killzone 3 request-primitive pattern, and it lets the framework batch and dedupe queries across agents: thirty drones wanting nearby grids share one spatial query result, not thirty broadphase scans.
-- **System-level knobs only.** A global `ai.parallel` kill switch (serial fallback, same results on one thread — the debugging and race-bisection mode), per-stage toggles, and a minimum batch size. Nothing threading-related is ever authored per-behavior in YAML.
+- **System-level knobs only.** A global `ai.parallel` kill switch (serial fallback, same results on one thread: the debugging and race-bisection mode), per-stage toggles, and a minimum batch size. Nothing threading-related is ever authored per-behavior in YAML.
 
 The one place expertise can't be abstracted away: a genuinely new world-query type needs a new gather provider written framework-side by someone who understands the main-thread boundary. That cost is per query type, not per behavior, and it is the right place for the knowledge to live.
 
@@ -165,18 +167,23 @@ Ship archetypes migrate first. They are the simplest brains in the tree (three o
 
 ## Phasing
 
-### Phase 0 — no-regrets fixes (shippable now, independent PRs)
+### Phase 0: no-regrets fixes (shippable now, independent PRs)
 
-Each of these stands alone and none is wasted if the rewrite stalls:
+Each of these stands alone and none is wasted if the rewrite stalls. Three of the six shipped on their own merit while the rewrite sat parked.
 
-1. **Contain the planning-job rethrow** so one bad NPC cannot take the frame down.
-2. **Wire factions into ship targeting.** Faction lives on the grid; route `NearbyNpcTargetsQuery` through the faction system it already ignores.
-3. **Fix the avoidance park.** When every evasion sector is blocked, pick the least-bad sector and keep moving instead of brake-to-anchor, and don't cache the all-blocked verdict.
-4. **Hoist the player enumeration** out of the per-NPC sleep-check loop.
-5. **Land the blackboard `Owner` startup fix** (Wizden #40244 port).
+**Shipped 2026-07-11, all on `origin/main`:**
+
+1. **Contain the planning-job rethrow** so one bad NPC cannot take the frame down. PR #330 (`c816e2a8a8`).
+2. **Wire factions into ship targeting.** `NearbyNpcTargetsQuery` now routes through `NpcFactionSystem.GetNearbyHostiles`. PR #332 (`a2156632d4`).
+3. **Land the blackboard `Owner` startup fix** (Wizden #40244 port). PR #331 (`40a7241884`).
+
+**Remaining:**
+
+4. **Fix the avoidance park.** When every evasion sector is blocked, pick the least-bad sector and keep moving instead of brake-to-anchor, and don't cache the all-blocked verdict.
+5. **Hoist the player enumeration** out of the per-NPC sleep-check loop.
 6. **Upstream the `Inventory`/`FreeHands` copy-paste fix** in `NPCBlackboard`.
 
-### Phase 1 — core, gated by a spike
+### Phase 1: core, gated by a spike
 
 Spike first: prove snapshot gather (especially LOS) scales. If it does, build Core/ + Sensors/ and migrate the ship archetypes. Verification is the plan benchmark (main-thread time and allocations), a deliberate parallel stress test (integration tests force single-threaded execution and will never catch races), and two-client in-game checks.
 
@@ -188,7 +195,7 @@ Spike first: prove snapshot gather (especially LOS) scales. If it does, build Co
 
 > **Important:** the autopilot port must preserve the console-vs-core `ManageDampening` gate (regression #4064): only NPC cores auto-manage inertia dampening, never player consoles, or autopilot stomps the pilot's Drive/Cruise/Park selection every tick. This constraint becomes a golden test in rung one.
 
-### Phase 2 — orchestration tiers
+### Phase 2: orchestration tiers
 
 Director/Commander/Squad/Agent on top of a proven core, plus the first coordinated encounter built on it.
 

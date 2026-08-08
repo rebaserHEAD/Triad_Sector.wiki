@@ -1,6 +1,8 @@
-Work that was designed, measured, or partly built, then parked. Nothing here is abandoned on purpose. It is parked because attention moved elsewhere, and each entry is written so someone can pick it up cold.
+**Status:** committed
+**Verified:** 2026-08-03 against `upstream/main` and the upstream PR history. Branch and PR facts below were verified, not copied from notes.
+**Scope:** work that was designed, measured, or partly built, then stopped. Active work lives in fork issues, not here.
 
-Audited 2026-08-03 against `upstream/main` and the upstream PR history. Branch and PR facts below were verified, not copied from notes.
+Work that was designed, measured, or partly built, then parked. Nothing here is abandoned on purpose. It is parked because attention moved elsewhere, and each entry is written so someone can pick it up cold.
 
 ## How to read this
 

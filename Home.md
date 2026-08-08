@@ -1,3 +1,6 @@
+**Status:** committed
+**Verified:** 2026-08-07 against the pages in this repo
+
 Welcome to the Triad_Sector wiki.
 
 Pages are grouped by kind, and each one opens with a status line saying how far it can be trusted. [Documentation Standards](Documentation-Standards) is the contract for writing here.
