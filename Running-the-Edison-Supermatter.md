@@ -1,5 +1,5 @@
 **Status:** committed
-**Verified:** 2026-07-21, full crystal-loop audit against `feat/edison-rework`, since merged to `main` as PR #339 and PR #383
+**Verified:** damage ladder re-checked 2026-08-07 against `SupermatterComponent` and `SupermatterSystem.GetStatus`. Full crystal-loop audit 2026-07-21 against `feat/edison-rework`, since merged to `main` as PR #339 and PR #383
 **Scope:** the Edison plant loop, from crystal to the three outputs. General atmospherics is out of scope.
 
 The Edison Power Plant is built around a supermatter crystal: a reactor that turns gas chemistry into power, radiation, and heat. Run well, the plant produces three sellable or usable products at once. Run badly, it produces one crater.
@@ -328,7 +328,8 @@ Damage sources: gas hotter than your temperature limit, more than 1,800 absorbed
 | 0 | Normal / Caution | Caution trips on chamber temperature alone (above ~305 K) |
 | ≥ 100 | Warning | Engineering radio reports, every 120 s (`supermatter.yell_timer`) |
 | ≥ 300 | Danger | Escalated reports |
-| ≥ 500 | Emergency | Announcements go to common radio, everyone hears |
+| ≥ 500 | Danger | Announcements switch to common radio, everyone hears (`DamageEmergencyThreshold`) |
+| ≥ 550 | Emergency | Console status flips, the Emergency link port fires, the alarm sound changes (`DamagePenaltyPoint`) |
 | ≥ 900 | Delaminating | 60-second countdown |
 
 The crystal is also a **device-link source** with a port per status level (Inactive through Delaminating). Wire them with a multitool to shutters, sirens, or emergency vent valves and the plant automates its own alarm response. This is the single best quality-of-life wiring on the station.
@@ -403,7 +404,8 @@ Server operators can disable singularity and tesla outcomes (`supermatter.do_sin
 | Delamination point | 900 damage | (component) |
 | Delam countdown | 60 s | (component: `delamTimer`) |
 | Damage hardcap per tick | 1.8 | (0.002 × delam point) |
-| Warning / Danger / Emergency | 100 / 300 / 500 damage | (component) |
+| Warning / Danger / Emergency status | 100 / 300 / 550 damage | (component) |
+| Common-radio announcements start | 500 damage | (component: `DamageEmergencyThreshold`) |
 | Announcement cadence | 120 s | `supermatter.yell_timer` |
 | Ammonia power gain | 10 per mole | `supermatter.ammonia_power_gain` |
 | Base radiation | 2 rads + power scaling | `supermatter.rads_base` |

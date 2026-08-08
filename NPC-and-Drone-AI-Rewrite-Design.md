@@ -199,6 +199,14 @@ Spike first: prove snapshot gather (especially LOS) scales. If it does, build Co
 
 Director/Commander/Squad/Agent on top of a proven core, plus the first coordinated encounter built on it.
 
+## Verification status
+
+**Verified.** The three shipped Phase 0 fixes are on `origin/main` as PR #330, #331 and #332, re-confirmed 2026-08-07. The prior-art sources listed above were read directly, not cited from notes.
+
+**Audited, not measured.** The 12-of-~20 preconditions and 11 operators touching the live world during planning came from a read of the tree at the time this page was written. It has not been re-checked since, and upstream merges land new compounds regularly.
+
+**Unmeasured.** Everything about the new core's cost. No benchmark exists, no spike has been run, and the parallel-safety claim rests on the type system rather than on a race test. That is exactly what Phase 1 is gated on.
+
 ## Open questions
 
 - Director shape: encounter/wave pacer vs fleet tactical coordinator.

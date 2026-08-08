@@ -14,12 +14,14 @@ Every entry answers the same four questions: what it is, why it mattered, what a
 
 ## Summary
 
+Rows are in page order.
+
 | Project | Code exists | Drift from main | Next step |
 |---|---|---|---|
-| SuitSensorSystem cost | No | n/a | Cache the per-grid matrix inverse |
 | Console radar performance | No | n/a | Capture a profiling baseline |
 | NPC and tiered HTN AI rewrite | No | n/a | Finish the three remaining Phase 0 fixes |
 | Engine physics modernization | Possibly lost | n/a | Find `physics/p4-broadphase-v3` on another machine |
+| SuitSensorSystem cost | No | n/a | Cache the per-grid matrix inverse |
 | Radiator overhaul | `feat/radiator-overhaul` | 56 behind | Visual check, then draft the PR |
 | ShitMed Classic tier 1 | `feat/shitmed-classic-tier1` | 589 behind | Rebase, then the three deferred items |
 | Server exception sweep round 2 | `fix/server-exception-sweep` | 568 behind | Diagnose why it was reverted |
@@ -75,6 +77,8 @@ The decomposition that explains all of it: the solve bucket is 86 to 97 percent 
 
 **What is left.** Recover the branch if it survives anywhere. Then answer the one open question: prod's move-churn has to be spread across many grid trees for the parallel rebuild to pay, and a concentrated firefight on a single station grid would see nothing. That needs a prod-faithful grid-distributed rig or a canary.
 
+**Start here.** Find out whether `physics/p4-broadphase-v3` survives on the other machine. Everything else on this entry is conditional on that answer, and re-deriving the work costs weeks.
+
 **Note:** the `Box2.EnlargeAabb` top-axis fix is worth salvaging on its own merit regardless of the perf work. It is a genuine maths bug, its only caller is the currently-dead `EnlargeProxy` path, so the fix is behavior-neutral today but wrong-in-waiting for anyone who wires that path up later.
 
 The content-side fixes from the same investigation did ship: the narrowed `HighPressureDelta` tile lookup (measured 20.86 ms to 2.21 ms on the broadphase walk, about 9.5x), the `IsWeightless` guard, and the ship-steering throttle.
@@ -105,6 +109,8 @@ Benchmarked results: a 100-snake array takes 1500 K plasma down to 286 K with a 
 
 **What is left.** A glow and connection-sprite check on a live dev client, a contact-burn feel test on a live server, and the PR body. No PR has been opened.
 
+**Start here.** Reset the local checkout to `origin`, then run the glow and connection-sprite check on a dev client. The PR body is the last step, not the first.
+
 **Note:** the local checkout of this branch is 93 commits behind `origin`. Reset to origin before resuming.
 
 ## ShitMed Classic tier 1
@@ -114,6 +120,8 @@ A one-time harvest of ShitMed Classic surgery and medical features from Goob-Sta
 **Why it matters.** Triad's `autodoc.yml` was a dead placeholder whose own comment described it as existing only to resolve reference errors, even though the craftable circuitboard and lathe recipe already pointed at it. The port makes Autodoc a real machine and upgrades the surgery event contract so systems listening on the user actually receive DoAfter surgery steps and cancellations, which the base contract never exposed.
 
 **What exists.** Branch `feat/shitmed-classic-tier1`, two commits from 2026-06-09, now 589 commits behind main. It rewrites `autodoc.yml` with functional components while keeping Triad's `scanner.rsi` sprite, adds `OmnimedToolAutodoc`, the `AutodocSafetyWireAction` wire layout and the `OperatingTableReceiver` sink port, extends `SurgeryStepEvent` with Step and Complete fields, adds `SurgeryStepFailedEvent`, and extracts a public `TryDoSurgeryStep` out of the BUI. Vascular, BodyCapacity, HeartAttack, and OrganStatus scaffolding came along inert.
+
+**Start here.** Rebase onto `main` before judging anything else. At 589 commits of drift, no assessment of what still applies is trustworthy until the branch compiles against current code.
 
 **What is left.** A rebase first, given the drift. Then three explicitly deferred items: wiring body depth by merging the inert scaffolding into Triad's diverged organ prototypes (flagged as large, risky, and needing playtest), attaching the QoL components (`SurgeryIgnoreClothing`, `NoScream`, `GloveJacket`) to real tool and clothing prototypes, and the remaining integration work before it is PR-able.
 
@@ -126,6 +134,8 @@ Follow-on log-error triage after the round 1 crash rollup, covering melee invali
 **What exists.** Round 2 landed as PR #220 on 2026-06-14 and was reverted the same day by PR #223, with the stated reason being that it needed more testing and was causing problems. The fixes still live on `fix/server-exception-sweep`, now 568 commits behind main.
 
 **What is left.** Work out what actually regressed, since the revert gives no specifics, then re-test and re-land. Separately, the EmbeddedContainer deserializer fix for dangling refs from embedded projectiles in ship saves was never started.
+
+**Start here.** Work out what PR #223 was actually reverting. Nothing else on this entry is safe to act on until that is known, and the revert gives no specifics.
 
 **Note:** this is the only entry here that was merged and then pulled. Treat the branch as suspect until the regression is understood.
 
