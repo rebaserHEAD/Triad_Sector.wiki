@@ -1,5 +1,5 @@
 **Status:** discussion
-**Verified:** 2026-08-09 against `origin/main` @ `26b590699d`, plus a literature pass dated 2026-08-09
+**Verified:** 2026-08-09 against `origin/main` @ `26b590699d`, plus a literature pass on 2026-08-09 whose two primary sources were then read in full the same day, correcting the D* Lite reasoning and downgrading the multi-threaded Recast paper
 **Scope:** what happens to the inherited mob body, meaning `NPCSteeringSystem` and `PathfindingSystem`, once the clean-sheet core replaces the brain. Covers the obstacle layer, the search algorithm, navmesh maintenance, and parallelism. The planner, blackboard, sensors, and orchestration tiers are out of scope and live on [NPC and Drone AI Rewrite Design](NPC-and-Drone-AI-Rewrite-Design).
 
 The clean-sheet core replaces the **brain**. Mob steering and pathfinding are the **body**, and the rewrite's own layout puts them outside it by listing `Actuation/` as adapters onto mob steering rather than a replacement for it. This page decides what we keep, what we replace, and what we measure before deciding.
@@ -45,13 +45,14 @@ flowchart LR
 
 ## Can we beat A*
 
-No, and the literature pass on 2026-08-09 strengthened that rather than weakening it. Two candidates that looked promising were killed by it.
+No, and the literature pass on 2026-08-09 strengthened that rather than weakening it. The stronger result is that a survey of dynamic multi-agent methods finds decentralized per-agent search plus local reactive avoidance outscales coordinated planning in dense dynamic environments. Per-agent A* plus context steering is that shape. We are not settling for the inherited architecture; it is the one the literature recommends for these conditions.
 
 | Candidate | Verdict | What killed it |
 |---|---|---|
 | Jump Point Search | Ruled out | Requires a uniform grid. The navmesh exists precisely because diagonal walls and thindows cannot be expressed on one |
 | Flow fields | Rejected | Crossover is hundreds to thousands of agents per shared destination. The AI stack was benchmarked at 248 agents, `npc.max_updates` caps brain updates at 256, and a POI encounter is 10 to 20 mobs rarely sharing one target. The field build is one Dijkstra pass regardless of readers, so below crossover it costs more than the A* calls it replaces |
-| D* Lite / LPA* | Rejected | Incremental repair beats replanning only when the map changes slightly; when changes are large, repair costs more than a fresh search. Walls smashed, airlocks cycling, and grids splitting mid-combat is the bad regime for repair-based planners |
+| D* Lite / LPA* | Rejected | Not for map churn: the survey puts the repair-beats-replan threshold at roughly 10 to 20% of nodes changed per cycle, and a cycling door touches a handful of polys in one chunk, so we are likely inside its favorable band. It is rejected because repair-based planners degrade when the **goal** moves frequently, and our mobs chase players who move every tick |
+| Coordinated MAPF (CBS, WHCA*, Space-Time A*, M*) | Rejected | Centralized collision-free planning scales poorly past about 20 agents, and it solves a problem we do not have: mobs need to not look stupid, not to be provably collision-free. The survey finds decentralized per-agent search plus local reactive avoidance scales better and that the trade favors it in dense dynamic environments, which is the shape we already run |
 | Hierarchical (HPA*) | Deferred | Payoff scales with path length, and the abstraction becomes a second structure to invalidate on top of breadcrumbs that already dominate cost. Revisit only if a profile shows long paths dominating |
 | Theta* / any-angle | Marginal | Smoothing already happens in `PathfindingSystem.Splines.cs` and `.Widen.cs` |
 
@@ -63,9 +64,9 @@ Recast's `dtTileCache` stores a compressed heightfield rather than the finished 
 
 That maps onto what the system says is its own largest cost, though nobody here has profiled it. A door closing cuts area; a door opening adds it. `BuildBreadcrumbs` currently rebuilds the whole chunk for both, on `CollisionChangeEvent`, every cycle, behind a 0.45 s cooldown. The standing TODO in `PathfindingSystem.Grid.cs` already admits the whole-chunk invalidation is wrong; the tile-cache pattern says the two directions should also not cost the same.
 
-The multi-threaded Recast paper contributes a synchronization taxonomy for the same problem: flush graph updates (pause threads, apply), flush work items (queue for between searches), and queue graph updates (schedule, deduplicated). We have one mechanism, a dirty-chunk set on a cooldown.
-
 This is unmeasured and it is the single highest-value profiling target in the subsystem.
+
+> **Note:** an earlier revision of this page recommended a three-mechanism synchronization taxonomy from the multi-threaded Recast paper. On full reading that taxonomy is three names for a full synchronization barrier, with no detail on how in-flight searches are interrupted or what happens to partially computed paths. It is not a design worth copying. See Verification status for the rest of that paper's problems.
 
 ## Parallelism
 
@@ -84,7 +85,7 @@ Two unexploited seams, steering and planning, both already on the core's roadmap
 
 **The pool is shared** with physics broadphase and PVS, which saturate cores in their phases. The fork's own physics arc is the cautionary data: parallel broadphase rebuild measured 15 to 16% on distributed-tree loads and break-even on a single grid, because one tree cannot parallelize. A POI with every mob on one grid is the single-tree case.
 
-**Raycasts stay main-thread.** Independently confirmed by the multi-threaded Recast paper, which keeps rendering, movement finalization, and physics raycasting on the main thread while fanning A* to a pool. This is the constraint the core's Phase 1 spike is gated on.
+**Raycasts stay main-thread.** This is the constraint the core's Phase 1 spike is gated on. The multi-threaded Recast paper does the same, keeping rendering, movement finalization, and physics raycasting on the main thread while fanning A* to a pool, but that is a Unity API constraint rather than independent corroboration of ours, and the paper is weak (see Verification status). Treat this as our own assumption to test in the spike, not as an externally validated one.
 
 > **Important:** skip before you parallelize. Ship brains set `ConstantlyReplan` and re-decompose the whole tree every 0.45 s, usually discarding the result, because the MTR early-out is an unimplemented TODO in `HTNPlanJob`. Deleting that work beats spreading it, needs no thread pool, and needs no spike.
 
@@ -114,13 +115,21 @@ Two unexploited seams, steering and planning, both already on the core's roadmap
 
 **Taken from [NPC and Drone AI Rewrite Design](NPC-and-Drone-AI-Rewrite-Design), not re-verified here.** The 248-agent benchmark and the 4% share of tick. The `ConstantlyReplan` behavior of ship brains and the unimplemented MTR early-out in `HTNPlanJob`. The physics arc's 15 to 16% parallel-broadphase result, which comes from [Potential Future Projects](Potential-Future-Projects).
 
-**Literature, 2026-08-09.** The flow-field crossover, the D* Lite change-rate threshold, and the `dtTileCache` asymmetry. This was one search pass, not a review: results were heavily polluted with engine-tutorial content, the multi-threaded paper is Unity-based and reports FPS rather than server tick, its single-threaded baseline looks implausibly weak, and it was read as a fetched summary rather than full text. Nothing SS14-specific or from comparable simulation-heavy games was found.
+**Literature, 2026-08-09.** The flow-field crossover, the D* Lite thresholds and moving-goal weakness, the decentralized-outscales-coordinated finding, and the `dtTileCache` asymmetry.
+
+Source quality is uneven and the difference matters:
+
+- The **dynamic multi-agent pathfinding survey** is the load-bearing source for the algorithm table. Its own stated limits bound how far it transfers: it is grid-focused where we are on a navmesh, most surveyed methods are tested at 10 to 50 agents, and it assumes uniform movement costs and static heuristics. Its proposed hybrid and windowed modifications are the authors' own unreplicated results and are not relied on here.
+- The **multi-threaded Recast paper is weak and should not be cited as evidence for anything.** Full reading found no hardware specification, no statement of whether measurements are client FPS or server simulation time, an undescribed single-threaded baseline, no isolation of pathfinding from rendering cost, no comparison against any established system, single runs with no confidence intervals, and an internal contradiction between a headline claim of 350 FPS at 1000 agents and a table reporting 10 FPS at 5000.
+- The **`dtTileCache` asymmetry** comes from Recast's own documentation rather than that paper, and is unaffected by the above.
+
+Nothing SS14-specific or from comparable simulation-heavy games was found.
 
 **Not measured at all.** The resolver's cost against the current inline branches. Whether the cut-against-add split pays. Path length distribution in our game, which is what would settle the hierarchical question.
 
 ## Open reading
 
-[On dynamic multi-agent pathfinding methods: review, simulations and modifications](https://arxiv.org/pdf/2606.03735) surfaced as directly on topic and has not been read. The full text of the multi-threaded Recast paper has not been read either.
+Both items previously listed here were read on 2026-08-09 and are folded into the sections above. What is still unread and would be worth it: any primary source on navmesh maintenance cost in a continuously mutating world, since the `dtTileCache` asymmetry is the one idea here aimed at our actual cost center and it currently rests on documentation rather than a measurement.
 
 ## Upstream surface
 
@@ -137,8 +146,9 @@ Every edit carries a `// Triad:` marker and upstream code is commented out rathe
 
 ## Sources
 
-- [Multi-threaded Recast-Based A* Pathfinding for Scalable Navigation in Dynamic Game Environments](https://arxiv.org/html/2602.04130v1)
+- [On dynamic multi-agent pathfinding methods: review, simulations and modifications](https://arxiv.org/pdf/2606.03735), the load-bearing source for the algorithm table
 - [dtTileCache Class Reference, Recast Navigation](https://recastnav.com/classdtTileCache.html)
+- [Multi-threaded Recast-Based A* Pathfinding for Scalable Navigation in Dynamic Game Environments](https://arxiv.org/html/2602.04130v1), read in full and assessed as weak; cited here only so the assessment is checkable
 - [Recast: dynamically update or regenerate navmesh](https://groups.google.com/g/recastnavigation/c/F9mRO_eimEI)
 - [Comparison of Flow Field and A-Star Algorithm](https://ijmra.in/v5i9/Doc/20.pdf)
 - [RTS Pathfinding 1: Flowfields](https://www.jdxdev.com/blog/2020/05/03/flowfields/)
