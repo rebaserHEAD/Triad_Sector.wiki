@@ -92,7 +92,7 @@ Three entries above are absent from the codebase entirely rather than merely una
 - The default leash radius, and whether it is per-prototype or global.
 - Whether an `ALERT` state distinct from both idle and combat is worth modeling, as Halo does, or whether the awareness ladder on [NPC Perception Design](NPC-Perception-Design) already covers it.
 - Whether telegraphs need animation or sprite support to read, which would change their cost from small to medium.
-- Whether patrol routes are hand-placed markers or generated from map annotations. Blacklist auto-generates its positional nodes from designer annotations rather than hand placement.
+- Whether patrol routes are hand-placed markers or generated. Resolved in favor of neither on [NPC Behavior Model Design](NPC-Behavior-Model-Design): Halo attaches hints to object types so a designer need not annotate every instance, and our prototype system gives that for free. Route points remain the one case that may still want map placement.
 
 ## Rejected
 

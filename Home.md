@@ -35,6 +35,7 @@ Pages are grouped by kind, and each one opens with a status line saying how far 
 ## Design
 
 - [NPC and Drone AI Rewrite Design](NPC-and-Drone-AI-Rewrite-Design) - clean-sheet HTN rewrite plus the tiered orchestration layer
+- [NPC Behavior Model Design](NPC-Behavior-Model-Design) - how behaviors are structured, selected and authored: priority with interruption, impulses, styles, and hints on prototypes
 - [NPC Agent Behaviors Design](NPC-Agent-Behaviors-Design) - the individual behavior roster for ranged, melee, and creatures, sorted by what each one costs to build
 - [NPC Perception Design](NPC-Perception-Design) - how an NPC comes to know something: senses, stimulus records, awareness states, and the tiers' only source of world state
 - [NPC Mob Body Design](NPC-Mob-Body-Design) - what happens to inherited steering and pathfinding: the obstacle layer, the search algorithm, and where the real cost is
