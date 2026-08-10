@@ -52,7 +52,7 @@ Two shipped systems answer questions this design had open. Both are stealth-genr
 
 ### Open
 
-- How many awareness states, and whether the count differs per archetype.
+- How many awareness states, and whether the count differs per archetype. Halo 3 ships ten and publishes them: `_asleep`, `_idle`, `_alert`, `_active`, `_uninspected`, `_definite`, `_certain`, `_visible`, `_clear_los`, `_dangerous`, queryable from script as `ai_combat_status`. Note the structure: the first four are agent posture and the rest are certainty about a target, merged into one scalar. Whether to keep those two axes merged is the real question, not the count.
 - Whether decay rates are per-channel or global.
 - Where the propagation brake sits: per-NPC rate limit, per-stimulus hop count, or per-grid budget.
 - Whether visual acquisition gains a facing cone and an occlusion gate at query time, or whether keeping line of sight as a post-filter is good enough.

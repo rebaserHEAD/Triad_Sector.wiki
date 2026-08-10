@@ -41,6 +41,8 @@ flowchart LR
     R --> H3[Smash handler]
 ```
 
+F.E.A.R. is direct prior art for the failure half of this. Its planner replans when "the A.I. discovers obstacles that invalidate his plan", and Orkin's own worked example is a door: if a door blocks escape the agent replans to kick it, and if that fails, replans to dive through a window. Knowledge of the failure is written to shared working memory so the next plan does not repeat it. Our `TryHandleFlags` has neither half. It cannot replan to an alternative and it remembers nothing, which is why the standing TODO one file over reads "Blacklist the poly for next query". The resolver should record failures somewhere the next path request can read.
+
 > **Important:** this cannot be compiler-enforced. The cost side runs on a path job seeing only breadcrumb flags; the attempt side runs on the main thread with real entities. The resolver makes drift visible at review rather than invisible until a mob is standing in a doorway. Closing it properly needs the snapshot model, which is the core's job.
 
 ## Can we beat A*

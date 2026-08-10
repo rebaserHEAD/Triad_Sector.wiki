@@ -16,6 +16,8 @@ Three reasons, and they compound.
 
 **It is the cheaper half.** Almost everything below is a compound or a small operator. Coordination needs the Director, Commander, and Squad tiers to exist first.
 
+**And some coordination is free.** F.E.A.R.'s squad layer is deliberately ad-hoc rather than a second planner, and Orkin reports that flanking and coordinated attacks "often emerge unintentionally when individuals move to the nearest valid cover positions". Coordinated-looking behavior can fall out of individual behavior plus a shared spatial constraint, with no coordination logic at all. That is another reason to spend here first: some of what looks like squad behavior is a side effect of getting the individual layer right.
+
 ## What the prior art settles
 
 Halo 2's full AI behavior list is published, and it is the most useful artifact found for this page because it is an enumeration rather than a description. Four things in it change the roster below.
@@ -63,7 +65,7 @@ Sorted by cost. "Authorable" means a YAML compound over operators that already e
 | Telegraph a charge or wind-up | Melee | New code | plausibility, not capability |
 | Acknowledge a dead ally | All | New code | pure flavor, and it shipped in Halo |
 
-> **Note:** barks are the highest perceived intelligence per line of code on this page and they need no new systems. Blacklist's tiered dialogue, from "I saw something" up to "I saw the light go out over there", is most of what makes their guards read as thinking.
+> **Note:** barks are the highest perceived intelligence per line of code on this page and they need no new systems. Blacklist's tiered dialogue, from "I saw something" up to "I saw the light go out over there", is most of what makes their guards read as thinking. F.E.A.R. adds the ordering rule that makes it work: decide the action first, then pick dialogue to match, never the reverse. Orkin calls it smoke and mirrors, and notes players still came away believing the agents were taking verbal orders from each other.
 
 ## The three genuine gaps
 

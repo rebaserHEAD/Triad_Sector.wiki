@@ -50,6 +50,22 @@ Halo's hints carry information "too expensive (or impossible) to derive at run-t
 
 That last property is the one that transfers best, because SS14 is built from prototypes with inheritance. A hint component on a prototype makes every table climbable, every locker searchable and every window a sniping position with no map annotation at all. Halo had to build this; we get it from the prototype system we already have. This resolves the hand-placed-versus-generated question left open on [NPC Agent Behaviors Design](NPC-Agent-Behaviors-Design) in favor of neither: hints ride on prototypes.
 
+### Archetype variation by capability, not by allowlist
+
+Halo varies archetypes with styles, meaning explicit allowlists and blocklists over behaviors. F.E.A.R. reaches the same end differently: an agent simply cannot plan a branch whose actions it does not possess. Orkin's example is a rat carrying the same goal set as a soldier, `Patrol` and `KillEnemy`, that never attacks anything because it has no offensive actions.
+
+We should prefer F.E.A.R.'s version, because it is what SS14's component model already expresses. A creature with no ranged weapon component cannot plan a ranged branch, with no list to maintain and no way for the list to drift from the entity's actual capabilities. Styles stay available as an override for the cases capability cannot express, such as a fully armed guard told to hold fire.
+
+### Two primitives, with variation in data
+
+F.E.A.R.'s finite state machine has two meaningful states, `Goto` and `Animate`, on the observation that "all A.I. ever do is move around and play animations." A third, `UseSmartObject`, is a data-driven variant of `Animate`. Everything else lives in the planning layer, which decides when to transition and with what parameters.
+
+Our operator set is much larger and a good part of it is interaction and animation variants. This is worth holding as a target rather than a refactor: the fewer operator classes a new behavior needs, the closer we get to the rewrite's stated goal of adding a behavior without touching existing files. Orkin's payoff was exactly that, adding "turn on the lights" became one action with preconditions and effects rather than revisiting the state machine inside every goal.
+
+### Anti-dithering knobs
+
+Halo 3 ships two per-task fields, an **exhaustion delay** preventing a unit from entering a new task for a set time, and a **max duration** preventing it from staying in one beyond a set time. Two small numbers that directly address the coherence cost below. We have neither, and behavior thrash is the most likely first complaint about any of this.
+
 ### Two design principles
 
 "Value explicitness above all other things", and "take something that works and then vary from it". The second is already how SS14 prototypes compose.
@@ -98,3 +114,5 @@ Bungie names four, and all four apply to us:
 - [Halo 2 AI Engineering Outline](https://learn.microsoft.com/halo-master-chief-collection/h2/ai/aiengineeringoutline), for the hint taxonomy
 - [Halo 2 AI Overview](https://learn.microsoft.com/halo-master-chief-collection/h2/ai/aioverview)
 - [Handling Complexity in the Halo 2 AI](https://www.gamedeveloper.com/programming/gdc-2005-proceeding-handling-complexity-in-the-i-halo-2-i-ai), GDC 2005
+- [Halo 3 AI Combat Status](https://learn.microsoft.com/halo-master-chief-collection/h3/ai/combatstatus) and [Exhaustion and Max Duration](https://learn.microsoft.com/halo-master-chief-collection/h3/ai/exhaustionandmaxduration)
+- [Three States and a Plan: The A.I. of F.E.A.R.](https://www.gamedevs.org/uploads/three-states-plan-ai-of-fear.pdf), Jeff Orkin, GDC 2006
