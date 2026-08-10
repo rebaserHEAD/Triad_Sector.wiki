@@ -1,10 +1,10 @@
-**Status:** parked
-**Verified:** 2026-08-07 against `origin/main`. Three Phase 0 fixes shipped 2026-07-11; nothing else here is built. The IFF bullet under Why rewrite was corrected 2026-08-08 against `origin/main` @ `ec7d1b0096`; the rest of the page has not been re-checked since 2026-08-07.
-**Scope:** the content-side NPC and ship drone AI plus the orchestration layer above it. Upstream HTN stays in place for every archetype that has not migrated.
+**Status:** published
+**Verified:** 2026-08-07 against `origin/main`. Three Phase 0 fixes shipped 2026-07-11; nothing else here is built. The IFF bullet under Why rewrite was corrected 2026-08-08 against `origin/main` @ `ec7d1b0096`. Status moved from `parked` to `published` on 2026-08-09 when the clean-sheet core was adopted as the agreed direction; the body of the page has not been re-checked since 2026-08-07.
+**Scope:** the content-side NPC and ship drone AI brain, plus the orchestration layer above it. Mob steering and pathfinding are the body and are out of scope; they live on [NPC Mob Body Design](NPC-Mob-Body-Design). Upstream HTN stays in place for every archetype that has not migrated.
 
 This page is the working design for rebuilding our NPC and ship drone AI. It exists so the next person who touches AI code has a map, a contract, and a way to verify they didn't break anything. The current system is largely untouched because nobody can predict what a change will break. Fixing that is a design goal, not a side effect.
 
-> **The mob half is proceeding ahead of this page.** [NPC Instinct Floor Design](NPC-Instinct-Floor-Design) builds the agent tier's base-instinct floor on the inherited planner, as a deliberate departure from the core-first sequencing below. This page keeps the clean-sheet core and the orchestration tiers, and stays parked.
+> **Adopted 2026-08-09, and mobs are now in scope.** Nothing new is built on the inherited planner; the clean sheet is the foundation for mob behavior as well as ships, registered beside upstream HTN at the `NPCSystem.Update` seam (`Content.Server/NPC/Systems/NPCSystem.cs:175`). The mob body is a separate decision and lives on [NPC Mob Body Design](NPC-Mob-Body-Design).
 
 **What runs today is documented separately**, starting at [NPC AI](NPC-AI) and continuing through [NPC AI HTN Core](NPC-AI-HTN-Core), [NPC AI Utility Queries](NPC-AI-Utility-Queries), [NPC AI Factions](NPC-AI-Factions), [NPC AI Mob Behavior](NPC-AI-Mob-Behavior), and [NPC AI Ship Drones](NPC-AI-Ship-Drones). Read those for the current shape; read this one for where it should go.
 
@@ -145,6 +145,10 @@ HTN all the way down: Director / Commander / Squad / Agent, each a server-only n
 
 Collapse is graceful in both directions: every agent has a base-instinct floor (the lone carp case is the common case), and coordinated branches gate on soft orders above it. Succession is eligibility-gated; orphaned agents either degrade to instinct or re-attach to a surviving tier.
 
+**The instinct floor is patrol, investigate, alert, and search, and it is load-bearing twice over.** It is what every agent falls back to, and following the Killzone 3 precedent this design cribs from, a squad perceives nothing directly and builds its world state entirely from member messages. Mob perception is therefore not a mob feature the tiers will duplicate later; it is the only sensory input the tiers will ever have. That has a consequence for how it is built: a stimulus must be a record carrying position, kind, strength, and timestamp with decay, not a boolean alert flag, because a flag produces the same visible behavior and none of the substrate.
+
+Nothing of this exists today. `NPCBlackboard` declares no last-known-position, no alert level, and no time-since-contact key, so every perception is a fresh radius query with nowhere for state to persist between plans. Hearing does not exist either: `ListeningSystem.PingListeners` fires only on in-character speech and its consumers are bombs, radios, cameras, and telephones, with no NPC subscriber.
+
 ## Prior art (verified sources)
 
 Researched 2026-07-10: a multi-source pass with adversarial claim verification, plus a direct read of the primary texts. What we crib, per source:
@@ -215,7 +219,8 @@ Director/Commander/Squad/Agent on top of a proven core, plus the first coordinat
 
 - Director shape: encounter/wave pacer vs fleet tactical coordinator.
 - The concrete agent-count scaling target.
-- Whether the mob instinct floor is a better Phase 1 spike subject than the ship archetypes. Answered in part on 2026-08-09: patrol and wander no longer wait on Phase 1 and are being built on the inherited planner, per [NPC Instinct Floor Design](NPC-Instinct-Floor-Design). What is still open is whether the spike should measure that workload instead of autopilot, since patrolling and searching mobs stress gather-phase LOS continuously and idle drones do not.
+- Whether the mob instinct floor is a better Phase 1 spike subject than the ship archetypes. Patrolling and searching mobs stress gather-phase LOS continuously; autopilot is described below as the degenerate case with one key and no sensors, so it proves the plumbing without testing the constraint the spike exists to test. Deciding this also decides whether the migration ladder still starts with ships.
+- Whether the base-instinct floor (patrol, investigate, alert, search) is a Phase 1 deliverable or waits for Phase 2. It is the foundation the tiers collapse back to and the only sensory input a squad will ever have, so it cannot come after the tiers.
 
 ## How to contribute a behavior (once Phase 1 lands)
 

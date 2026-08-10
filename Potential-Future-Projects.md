@@ -55,7 +55,7 @@ The full design is already on this wiki: [NPC and Drone AI Rewrite Design](NPC-a
 
 **Start here.** The remaining Phase 0 fixes are small and independent of the rewrite. They are worth landing on their own merit whether or not the larger design is ever revived.
 
-**Note:** as of 2026-08-09 the mob half is no longer parked. The agent tier's base-instinct floor, meaning door traversal, patrol, perception, and the authoring surface, is being built on the inherited planner under [NPC Instinct Floor Design](NPC-Instinct-Floor-Design). Only the clean-sheet core and the orchestration tiers remain parked here.
+**Note:** this entry is stale as of 2026-08-09. The clean-sheet core was adopted as the agreed direction and its design page moved from `parked` to `published`, with mob archetypes now in scope alongside ships. Nothing new is built on the inherited planner. The separate question of what happens to inherited steering and pathfinding is on [NPC Mob Body Design](NPC-Mob-Body-Design). This entry should be folded once Phase 1 starts; until then the three remaining Phase 0 fixes above are still worth landing on their own merit.
 
 ## Engine physics modernization
 
