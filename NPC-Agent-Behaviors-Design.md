@@ -1,5 +1,5 @@
 **Status:** discussion
-**Verified:** 2026-08-10 against `origin/main` @ `26b590699d`
+**Verified:** 2026-08-10 against `origin/main` @ `26b590699d`, plus a prior-art pass on 2026-08-10 covering Halo 2's published behavior list and theHunter: Call of the Wild
 **Scope:** what a single NPC does on its own, absent any order from above: the behavior roster for ranged, melee, and creature archetypes, and what each one costs to build. Squad and higher coordination is deliberately out of scope. Sensing lives on [NPC Perception Design](NPC-Perception-Design); the planner lives on [NPC and Drone AI Rewrite Design](NPC-and-Drone-AI-Rewrite-Design).
 
 The agent tier is where the behavior lives. This page is the roster of individual behaviors we want, sorted by what it costs to get each one, so that an initial set can be chosen on evidence rather than appetite.
@@ -16,6 +16,22 @@ Three reasons, and they compound.
 
 **It is the cheaper half.** Almost everything below is a compound or a small operator. Coordination needs the Director, Commander, and Squad tiers to exist first.
 
+## What the prior art settles
+
+Halo 2's full AI behavior list is published, and it is the most useful artifact found for this page because it is an enumeration rather than a description. Four things in it change the roster below.
+
+**Losing sight of a target is two phases, not one.** Halo separates `PRESEARCH`, entered the moment contact is lost, from `SEARCH`, entered once the target has been gone a while. Presearch holds suppressing fire at the last known position, destroying cover, and flushing with grenades; search holds investigate, pursue, and finally postsearch, which picks a point in the open near where contact was lost and gives up there. We had a single investigate-then-search step, which collapses a distinction that is doing real work.
+
+**Disengaging is two behaviors, not one.** Halo's own note: "Self-preservation is a set of controlled cover-seeking/defensive behaviors. This is opposed to RETREAT, which is a full-on panic." One is tactical and stays in the fight, the other abandons it. Calling both "flee" loses the difference players actually read.
+
+**Fleeing is not terminal.** `AMBUSH` is the subtree a retreating agent enters after cowering long enough: re-engage when the target comes close, when the target is vulnerable, or when there is nowhere left to run. Without a return path, a fleeing mob just leaves, which reads as a bug rather than as fear.
+
+**Cheap triggers carry most of the weight.** Halo's retreat conditions are nearly all single-condition checks: low shields, a scary target, a peer dying (probabilistic), danger level, target proximity, being surprised, an overheated weapon, and for grunts specifically, the last nearby elite dying. `Charge when cornered` catches the pathological case where a cornered agent would otherwise jitter against a wall.
+
+Two smaller lessons worth carrying. Halo's parameters live per-archetype in the character tag, which is the same shape as our per-prototype blackboard. And its `POSTCOMBAT` subtree contains `Check friend`, kneeling beside a dead ally to say something, and `Shoot corpse`. Both are pure flavor with no mechanical effect, and both shipped.
+
+For creatures, theHunter: Call of the Wild contributes a different model. Animals are driven by needs (eating, drinking, sleeping, roaming between need zones) rather than by combat states, herds move when a leader decides and others follow after finishing what they were doing rather than departing in sync, and species carry distinct sensory profiles. Its load-bearing design lesson is about legibility: animals produce an audible alert before fleeing, because "if responses seemed random, players would perceive poor AI." A creature that flees silently reads as broken; one that calls first reads as alive.
+
 ## The roster
 
 Sorted by cost. "Authorable" means a YAML compound over operators that already exist, with no C# at all.
@@ -28,16 +44,24 @@ Sorted by cost. "Authorable" means a YAML compound over operators that already e
 | Sidestep under fire | All | Authorable | `JukeType.AdjacentTile` |
 | Kite, hold range against a closing target | Ranged | Authorable | `JukeType.Away` plus `TargetDistanceCon` |
 | Bark on awareness change | All | Authorable | `SpeakOperator`, `SayKeyOperator` |
-| Investigate a stimulus | All | Needs perception | move to last known position, look around |
-| Search an area, then give up | All | Needs perception | sweep accessible points, decay out |
-| Fire at a last known position | Ranged | Needs perception | rather than dropping the target instantly |
+| Alert call before fleeing | Creature | Authorable | `SpeakOperator`; makes detection legible |
+| Suppressing fire at a last known position | Ranged | Needs perception | Halo presearch; reads as pinning the target |
+| Investigate a stimulus | All | Needs perception | Halo search; go where you think it is |
+| Pursue to a second guess | All | Needs perception | Halo pursuit; not finding it, pick another point |
+| Give up in the open, then stand down | All | Needs perception | Halo postsearch; a visible end to searching |
 | Stay alert while evidence is present | All | Needs perception | Blacklist's body-visible rule |
 | Wake on noise | Creature | Needs perception | trivial once stimuli exist |
 | Patrol a route | All | New code | operator plus route markers |
-| Flee at low health | Creature, Melee | New code | nothing of the kind exists |
+| Self-preserve: break line of sight when hurt | Ranged, Melee | New code | controlled, stays in the fight |
+| Retreat: panic flight to a hiding point | All | New code | distinct from the above |
+| Re-engage after retreating | All | New code | the return path that stops flight reading as a bug |
+| Charge when cornered | Melee | New code | prevents jittering against a wall |
+| Peer-death morale check | All | New code | probabilistic retreat when an ally dies |
 | Return to a home position | Creature | New code | nothing of the kind exists |
-| Break line of sight when hurt | Ranged | New code | reuses existing sight checks, no cover nodes |
+| Need-driven idle: feed, drink, rest | Creature | New code | theHunter's model; partly exists as grazing |
+| Herd follow with a leader | Creature | New code | followers finish their action first, no sync departure |
 | Telegraph a charge or wind-up | Melee | New code | plausibility, not capability |
+| Acknowledge a dead ally | All | New code | pure flavor, and it shipped in Halo |
 
 > **Note:** barks are the highest perceived intelligence per line of code on this page and they need no new systems. Blacklist's tiered dialogue, from "I saw something" up to "I saw the light go out over there", is most of what makes their guards read as thinking.
 
@@ -45,7 +69,7 @@ Sorted by cost. "Authorable" means a YAML compound over operators that already e
 
 Three entries above are absent from the codebase entirely rather than merely unauthored, and they are the ones worth arguing about.
 
-**There is no flee.** `EscapeOperator` sounds like retreat and is not: it opens entity storage that the NPC is locked inside, and it is namespaced under `Operators.Combat.Melee`. No brain in the tree disengages from a threat for any reason. On a fork where players hunt mobs through expeditions and POIs, a creature that breaks off at low health changes encounter feel more than most combat tuning would.
+**There is no disengagement of any kind.** `EscapeOperator` sounds like retreat and is not: it opens entity storage that the NPC is locked inside, and it is namespaced under `Operators.Combat.Melee`. No brain in the tree breaks off from a threat for any reason at any health. On a fork where players hunt mobs through expeditions and POIs, this is the single largest gap on the page. Per the prior art it is really three pieces: controlled self-preservation, panic retreat, and the ambush path back into the fight, and shipping retreat without the third makes mobs look broken rather than afraid.
 
 **There is no leash.** Nothing bounds how far a mob can be pulled from where it spawned, so a player can walk any encounter anywhere. A home position and a radius is small and it closes a whole class of encounter degradation.
 
@@ -56,14 +80,17 @@ Three entries above are absent from the codebase entirely rather than merely una
 ### Proposed
 
 - Start with the authorable set plus barks, because it proves the authoring loop with no C# and gives an immediate readability win.
-- Build flee and leash as the first new operators, because they are absent, small, and change encounter feel.
+- Build the disengagement trio (self-preserve, retreat, re-engage) and leash as the first new operators, because they are absent, small, and change encounter feel. Do not ship retreat without re-engage.
+- Model loss of contact in two phases rather than one, per Halo's presearch and search split, with an explicit give-up step so searching visibly ends.
 - Keep every behavior individually valid with no reference to peers, so soft orders can gate branches above them later without rework.
 - Treat plausibility as the acceptance test, per Blacklist: an agent that is never obviously stupid beats one that is occasionally clever.
 
 ### Open
 
-- Whether flee is universal or per-archetype, and what health fraction triggers it.
+- Which retreat triggers we take from Halo's set. Low health and target proximity are obvious; peer-death morale and surprise are cheap and add a lot; the rest may not earn their keep.
+- Whether disengagement is universal or per-archetype, and what health fraction triggers it.
 - The default leash radius, and whether it is per-prototype or global.
+- Whether an `ALERT` state distinct from both idle and combat is worth modeling, as Halo does, or whether the awareness ladder on [NPC Perception Design](NPC-Perception-Design) already covers it.
 - Whether telegraphs need animation or sprite support to read, which would change their cost from small to medium.
 - Whether patrol routes are hand-placed markers or generated from map annotations. Blacklist auto-generates its positional nodes from designer annotations rather than hand placement.
 
@@ -73,11 +100,19 @@ Three entries above are absent from the codebase entirely rather than merely una
 
 **Cover-node systems.** Blacklist's TEAS auto-generates cover, traversal, and chokepoint nodes from designer annotations. That is a system of its own and far past an initial set. Break-line-of-sight covers most of the value for a fraction of the work.
 
+**Halo's coordinated variants.** `Coverme_investigate`, `Pursuit-sync`, `Group-emerge`, and `Coordinated ambush` are all peer-aware versions of behaviors we do want. They are squad tier by our own taxonomy, and the individual version of each works standalone, which is the property that lets orders gate the coordinated version above it later.
+
+## Sources
+
+- [Halo 2 AI Behavior List](https://learn.microsoft.com/en-us/halo-master-chief-collection/h2/ai/aibehaviorlist), first-party modding documentation
+- [theHunter: Call of the Wild, Designing Believable, Simulated Animal AI](https://www.gamedeveloper.com/design/thehunter-call-of-the-wild---designing-believable-simulated-animal-ai)
+- [Handling Complexity in the Halo 2 AI](https://www.gamedeveloper.com/programming/gdc-2005-proceeding-handling-complexity-in-the-i-halo-2-i-ai), GDC 2005 proceeding, not yet read
+
 ## Verification status
 
 **Verified against `origin/main` @ `26b590699d`.** That `EscapeOperator` opens entity storage rather than fleeing. That `JukeType` offers only `Away` and `AdjacentTile`. That no flee, retreat, or leash behavior exists on any brain or in any mob compound. That `SpeakOperator`, `SayKeyOperator`, `NPCRetaliationSystem`, `RuminantCompound`, and `MouseCompound` exist as described.
 
-**Design authority, not measurement.** The Thief and Blacklist material, per the note on [NPC Perception Design](NPC-Perception-Design). Both are retrospectives on shipped systems.
+**Design authority, not measurement.** The Thief and Blacklist material, per the note on [NPC Perception Design](NPC-Perception-Design). The Halo 2 behavior list is first-party modding documentation for a shipped game, which makes it unusually trustworthy as an enumeration of what actually existed, but it carries no performance or tuning data beyond noting that parameters live per-archetype in the character tag. theHunter is a developer retrospective. None of the three is a controlled study and no figure is transferred from any of them.
 
 **Not measured at all.** What any of this costs at POI population. The perception page carries an explicit warning that a sensory system can starve pathfinding, and every entry in the "needs perception" band inherits that risk.
 

@@ -64,6 +64,26 @@ Recast's `dtTileCache` stores a compressed heightfield rather than the finished 
 
 That maps onto what the system says is its own largest cost, though nobody here has profiled it. A door closing cuts area; a door opening adds it. `BuildBreadcrumbs` currently rebuilds the whole chunk for both, on `CollisionChangeEvent`, every cycle, behind a 0.45 s cooldown. The standing TODO in `PathfindingSystem.Grid.cs` already admits the whole-chunk invalidation is wrong; the tile-cache pattern says the two directions should also not cost the same.
 
+### What the graph actually is
+
+Read on 2026-08-10, having previously cited this function without opening it. It is not a general navmesh. A comment inside `BuildBreadcrumbs` says so directly: "If we wanted to create a larger navmesh we could triangulate these points but in our case we're just going to treat them as tile-based."
+
+What it does is point-sample 4×4 per tile, then merge runs of equivalent samples into `Box2i` rectangles **within a tile**. It is a sub-tile rectangle decomposition. For a tile game with edge features that is a good match: a plain tile graph cannot express a thindow, and a triangulated navmesh costs more to build and is far harder to update incrementally.
+
+Per chunk rebuild that is 64 broadphase lookups, one per tile, then up to 1,024 sub-step points, each testing every hard fixture of every entity in its tile through `_fixtures.TestPoint`.
+
+> **Note:** the complexity score misleads here. Cognitive 148 at nesting 8 is chunk to tile to substep to entity to fixture to proxy. That is structural loop depth, not tangled logic, and it is not on its own a reason to replace anything.
+
+### The waste is granularity, and the plumbing is already present
+
+`GridPathfindingChunk` stores `Polygons` as `List<PathPoly>[ChunkSize * ChunkSize]`, sixty-four lists, one per tile, and `BufferPolygons` is the same shape and exists to diff a rebuild against the previous state. `DirtyChunkArea` already receives the bounds of whatever changed, which for a door is one tile, and then rounds to chunk origin and discards the precision.
+
+So a door toggling rebuilds 1,024 sample points to update 16, and both ingredients needed to avoid that are already in hand. This is a granularity left coarse, not a missing system. Upstream was unsure about it too: the comment on `OnCollisionChange` reads "This will also rebuild on door open / closes which I think is good?", question mark theirs.
+
+The real work is neighbor linking. Rebuilding one tile's polygons means re-linking its neighbors' connections, and while those neighbors' breadcrumbs are cached in `Points`, that is where the difficulty lands rather than in the sampling.
+
+Candidate changes, in order: per-tile dirty tracking, a fast path for homogeneous tiles (a full-tile wall currently runs 16 point tests to conclude "blocked"), and caching `DestroyedAt` per prototype rather than per rebuild.
+
 **Chunk size is not the lever, and it was worth checking.** Unreal's navigation documentation puts the runtime-rebuild sweet spot at 32 to 128 cells per tile side, because rebuilding a tile recreates every cell in it. Ours is `ChunkSize` 8 tiles at `SubStep` 4, so 32 breadcrumbs per side and 1,024 per chunk, which sits at the bottom of that band already. Resizing chunks is not the fix.
 
 That sharpens the problem to its real shape: we rebuild 1,024 breadcrumbs because one door toggled. It is a dirty-tracking granularity problem, not a sizing one, and the candidate fixes are sub-chunk dirty tracking or the cut-against-add split above. Unity offers a third contrast worth noting: it gates recalculation on more than 1% of the mesh having changed, a magnitude threshold, where we gate only on a 0.45 s cooldown.
@@ -102,7 +122,7 @@ Two unexploited seams, steering and planning, both already on the core's roadmap
 | Obstacle chain | Replace with the resolver. Small, and it holds every known defect |
 | A*, polygons, portals | Keep, drive through an `Actuation/` adapter |
 | Context steering maths | Keep. Revisit the parallelism pin under the core's module contract |
-| Navmesh construction | Profile before deciding. Ugliest code, stated cost center, separate project |
+| Navmesh construction | Keep the representation, fix the granularity. Profile first. See below |
 | Utility scoring | Brain. Replaced by the core regardless |
 
 ### Open
