@@ -148,7 +148,7 @@ Collapse is graceful in both directions: every agent has a base-instinct floor (
 
 **The instinct floor is patrol, investigate, alert, and search, and it is load-bearing twice over.** It is what every agent falls back to, and following the Killzone 3 precedent this design cribs from, a squad perceives nothing directly and builds its world state entirely from member messages. Mob perception is therefore not a mob feature the tiers will duplicate later; it is the only sensory input the tiers will ever have. That has a consequence for how it is built: a stimulus must be a record carrying position, kind, strength, and timestamp with decay, not a boolean alert flag, because a flag produces the same visible behavior and none of the substrate.
 
-None of it exists today, and the sensing half is a design in its own right. It has its own page: [NPC Perception Design](NPC-Perception-Design).
+None of it exists today, and both halves are designs in their own right: [NPC Perception Design](NPC-Perception-Design) for how an agent comes to know something, and [NPC Agent Behaviors Design](NPC-Agent-Behaviors-Design) for what it does about it.
 
 ## Prior art (verified sources)
 
