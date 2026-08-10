@@ -24,7 +24,7 @@ The problems are structural, not cosmetic. All of these are verified against cur
 - **Failures jump containment.** If a planning job throws, `HTNSystem.UpdateNPC` removes the NPC's brain and then **rethrows into the system update**. One malformed compound or operator exception costs, at minimum, every other NPC's update that frame.
 - **Only negative IFF.** This originally read "no IFF"; PR #332 fixed the hard part, and `NearbyNpcTargetsQuery` now skips targets friendly to the querying entity or to its grid. What is still missing is positive allegiance: a friendly faction makes a drone ignore you, and there is no way to express "defend this grid". Neutral traffic is expressible now, escorts and wingmen are not.
 - **No idle behavior on ships.** A drone with no target has a failing plan and coasts on residual momentum. Any patrol or wander behavior must be built from scratch.
-- **No memory or perception on mobs.** `NPCBlackboard` declares no last-known-position, no alert level, and no time-since-contact key, so every perception is a fresh radius query with nowhere for state to persist between plans. A mob cannot become alerted because there is nothing for alertness to live in. Hearing does not exist at all: `ListeningSystem.PingListeners` fires only on in-character speech, and its consumers are bombs, radios, cameras, and telephones, with no NPC subscriber. Mob idle exists (`IdleCompound` picks a random accessible tile and waits) but there is no patrol, no investigate, and no search.
+- **No memory or perception on mobs.** A mob cannot become alerted, because `NPCBlackboard` has no key for alertness to live in and every perception is a fresh radius query. Mob idle exists (`IdleCompound` picks a random accessible tile and waits) but there is no patrol, no investigate, and no search. Detail on [NPC Perception Design](NPC-Perception-Design).
 - **Steering and gunnery run per tick per drone outside the NPC update throttle.** `NPCMaxUpdates` bounds the brains only.
 
 ### Why NOT a perf rewrite
@@ -148,7 +148,7 @@ Collapse is graceful in both directions: every agent has a base-instinct floor (
 
 **The instinct floor is patrol, investigate, alert, and search, and it is load-bearing twice over.** It is what every agent falls back to, and following the Killzone 3 precedent this design cribs from, a squad perceives nothing directly and builds its world state entirely from member messages. Mob perception is therefore not a mob feature the tiers will duplicate later; it is the only sensory input the tiers will ever have. That has a consequence for how it is built: a stimulus must be a record carrying position, kind, strength, and timestamp with decay, not a boolean alert flag, because a flag produces the same visible behavior and none of the substrate.
 
-Nothing of this exists today. `NPCBlackboard` declares no last-known-position, no alert level, and no time-since-contact key, so every perception is a fresh radius query with nowhere for state to persist between plans. Hearing does not exist either: `ListeningSystem.PingListeners` fires only on in-character speech and its consumers are bombs, radios, cameras, and telephones, with no NPC subscriber.
+None of it exists today, and the sensing half is a design in its own right. It has its own page: [NPC Perception Design](NPC-Perception-Design).
 
 ## Prior art (verified sources)
 

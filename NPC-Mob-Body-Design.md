@@ -64,6 +64,10 @@ Recast's `dtTileCache` stores a compressed heightfield rather than the finished 
 
 That maps onto what the system says is its own largest cost, though nobody here has profiled it. A door closing cuts area; a door opening adds it. `BuildBreadcrumbs` currently rebuilds the whole chunk for both, on `CollisionChangeEvent`, every cycle, behind a 0.45 s cooldown. The standing TODO in `PathfindingSystem.Grid.cs` already admits the whole-chunk invalidation is wrong; the tile-cache pattern says the two directions should also not cost the same.
 
+**Chunk size is not the lever, and it was worth checking.** Unreal's navigation documentation puts the runtime-rebuild sweet spot at 32 to 128 cells per tile side, because rebuilding a tile recreates every cell in it. Ours is `ChunkSize` 8 tiles at `SubStep` 4, so 32 breadcrumbs per side and 1,024 per chunk, which sits at the bottom of that band already. Resizing chunks is not the fix.
+
+That sharpens the problem to its real shape: we rebuild 1,024 breadcrumbs because one door toggled. It is a dirty-tracking granularity problem, not a sizing one, and the candidate fixes are sub-chunk dirty tracking or the cut-against-add split above. Unity offers a third contrast worth noting: it gates recalculation on more than 1% of the mesh having changed, a magnitude threshold, where we gate only on a 0.45 s cooldown.
+
 This is unmeasured and it is the single highest-value profiling target in the subsystem.
 
 > **Note:** an earlier revision of this page recommended a three-mechanism synchronization taxonomy from the multi-threaded Recast paper. On full reading that taxonomy is three names for a full synchronization barrier, with no detail on how in-flight searches are interrupted or what happens to partially computed paths. It is not a design worth copying. See Verification status for the rest of that paper's problems.
@@ -122,6 +126,7 @@ Source quality is uneven and the difference matters:
 - The **dynamic multi-agent pathfinding survey** is the load-bearing source for the algorithm table. Its own stated limits bound how far it transfers: it is grid-focused where we are on a navmesh, most surveyed methods are tested at 10 to 50 agents, and it assumes uniform movement costs and static heuristics. Its proposed hybrid and windowed modifications are the authors' own unreplicated results and are not relied on here.
 - The **multi-threaded Recast paper is weak and should not be cited as evidence for anything.** Full reading found no hardware specification, no statement of whether measurements are client FPS or server simulation time, an undescribed single-threaded baseline, no isolation of pathfinding from rendering cost, no comparison against any established system, single runs with no confidence intervals, and an internal contradiction between a headline claim of 350 FPS at 1000 agents and a table reporting 10 FPS at 5000.
 - The **`dtTileCache` asymmetry** comes from Recast's own documentation rather than that paper, and is unaffected by the above.
+- The **chunk-size band** is Unreal engine documentation, not research. It is used here only to rule out a change, which is the safe direction to lean on a vendor doc. Our own `ChunkSize` and `SubStep` values were read from `Content.Shared/NPC/SharedPathfindingSystem.cs`.
 
 Nothing SS14-specific or from comparable simulation-heavy games was found.
 
@@ -148,6 +153,7 @@ Every edit carries a `// Triad:` marker and upstream code is commented out rathe
 
 - [On dynamic multi-agent pathfinding methods: review, simulations and modifications](https://arxiv.org/pdf/2606.03735), the load-bearing source for the algorithm table
 - [dtTileCache Class Reference, Recast Navigation](https://recastnav.com/classdtTileCache.html)
+- [Optimizing Navigation Mesh Generation Speed, Unreal Engine](https://dev.epicgames.com/documentation/unreal-engine/optimizing-navigation-mesh-generation-speed-in-unreal-engine), for the tile-size band
 - [Multi-threaded Recast-Based A* Pathfinding for Scalable Navigation in Dynamic Game Environments](https://arxiv.org/html/2602.04130v1), read in full and assessed as weak; cited here only so the assessment is checkable
 - [Recast: dynamically update or regenerate navmesh](https://groups.google.com/g/recastnavigation/c/F9mRO_eimEI)
 - [Comparison of Flow Field and A-Star Algorithm](https://ijmra.in/v5i9/Doc/20.pdf)
