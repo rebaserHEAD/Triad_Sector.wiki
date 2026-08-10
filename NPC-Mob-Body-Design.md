@@ -8,17 +8,19 @@ The clean-sheet core replaces the **brain**. Mob steering and pathfinding are th
 
 ## The audit
 
-Cognitive complexity across `Content.Server`, worst-first. The average among the 405 methods over threshold is 34.
+A scan of `Content.Server` at a cognitive threshold of 18 returns 405 scored methods with an average cognitive complexity of 34. The NPC entries, sorted worst-first by cognitive:
 
 | Method | Cyclomatic | Cognitive | Nesting |
 |---|---|---|---|
 | `BuildBreadcrumbs` (`PathfindingSystem.Grid.cs:401`) | 40 | 148 | 8 |
+| `GetScore` (`NPCUtilitySystem.cs:187`) | 77 | 96 | 4 |
 | `TryHandleFlags` (`NPCSteeringSystem.Obstacles.cs:40`) | 38 | 90 | 5 |
 | `BuildNavmesh` (`PathfindingSystem.Grid.cs:709`) | 20 | 82 | 7 |
 | `TrySeek` (`NPCSteeringSystem.Context.cs:88`) | 63 | 77 | 3 |
-| `GetScore` (`NPCUtilitySystem.cs:187`) | 77 | 96 | 4 |
 
-`UpdateAStarPath` does not appear at any threshold. The search itself is clean, roughly 150 lines of textbook A* with time-slicing and a node limit. The complexity concentrates in **navmesh construction** and in the **obstacle chain**, not in pathfinding.
+`UpdateAStarPath` does not appear at that threshold. `PathfindingSystem.AStar.cs` is 150 lines end to end: textbook A* with time-slicing and a node limit. The complexity concentrates in **navmesh construction** and in the **obstacle chain**, not in pathfinding.
+
+> **Note:** `TrySeek` has a high branch count at 63 but a nesting depth of only 3, which reads as many flat special cases rather than tangled control flow. That is refactorable in place and is not an argument for replacing it.
 
 Every defect found in this subsystem sits in the obstacle chain. None are in A*, in polygon generation, or in the steering maths.
 
@@ -48,7 +50,7 @@ No, and the literature pass on 2026-08-09 strengthened that rather than weakenin
 | Candidate | Verdict | What killed it |
 |---|---|---|
 | Jump Point Search | Ruled out | Requires a uniform grid. The navmesh exists precisely because diagonal walls and thindows cannot be expressed on one |
-| Flow fields | Rejected | Crossover is hundreds to thousands of agents per shared destination. We measure 248 agents sector-wide, `npc.max_updates` is 256, and a POI encounter is 10 to 20 mobs rarely sharing one target. The field build is one Dijkstra pass regardless of readers, so below crossover it costs more than the A* calls it replaces |
+| Flow fields | Rejected | Crossover is hundreds to thousands of agents per shared destination. The AI stack was benchmarked at 248 agents, `npc.max_updates` caps brain updates at 256, and a POI encounter is 10 to 20 mobs rarely sharing one target. The field build is one Dijkstra pass regardless of readers, so below crossover it costs more than the A* calls it replaces |
 | D* Lite / LPA* | Rejected | Incremental repair beats replanning only when the map changes slightly; when changes are large, repair costs more than a fresh search. Walls smashed, airlocks cycling, and grids splitting mid-combat is the bad regime for repair-based planners |
 | Hierarchical (HPA*) | Deferred | Payoff scales with path length, and the abstraction becomes a second structure to invalidate on top of breadcrumbs that already dominate cost. Revisit only if a profile shows long paths dominating |
 | Theta* / any-angle | Marginal | Smoothing already happens in `PathfindingSystem.Splines.cs` and `.Widen.cs` |
@@ -59,7 +61,7 @@ No, and the literature pass on 2026-08-09 strengthened that rather than weakenin
 
 Recast's `dtTileCache` stores a compressed heightfield rather than the finished navmesh, so adding or removing a temporary obstacle recalculates a tile in milliseconds without rebuilding from input geometry. The load-bearing detail is an asymmetry: a full rebuild from geometry is only required when something introduces **new walkable area**. Cutting walkable area out is cheap.
 
-That maps onto our largest measured cost. A door closing cuts area; a door opening adds it. `BuildBreadcrumbs` currently rebuilds the whole chunk for both, on `CollisionChangeEvent`, every cycle, behind a 0.45 s cooldown. The standing TODO in `PathfindingSystem.Grid.cs` already admits the whole-chunk invalidation is wrong; the tile-cache pattern says the two directions should also not cost the same.
+That maps onto what the system says is its own largest cost, though nobody here has profiled it. A door closing cuts area; a door opening adds it. `BuildBreadcrumbs` currently rebuilds the whole chunk for both, on `CollisionChangeEvent`, every cycle, behind a 0.45 s cooldown. The standing TODO in `PathfindingSystem.Grid.cs` already admits the whole-chunk invalidation is wrong; the tile-cache pattern says the two directions should also not cost the same.
 
 The multi-threaded Recast paper contributes a synchronization taxonomy for the same problem: flush graph updates (pause threads, apply), flush work items (queue for between searches), and queue graph updates (schedule, deduplicated). We have one mechanism, a dirty-chunk set on a cooldown.
 
@@ -95,7 +97,7 @@ Two unexploited seams, steering and planning, both already on the core's roadmap
 | Obstacle chain | Replace with the resolver. Small, and it holds every known defect |
 | A*, polygons, portals | Keep, drive through an `Actuation/` adapter |
 | Context steering maths | Keep. Revisit the parallelism pin under the core's module contract |
-| Navmesh construction | Profile before deciding. Ugliest code, real cost centre, separate project |
+| Navmesh construction | Profile before deciding. Ugliest code, stated cost center, separate project |
 | Utility scoring | Brain. Replaced by the core regardless |
 
 ### Open
@@ -108,7 +110,9 @@ Two unexploited seams, steering and planning, both already on the core's roadmap
 
 **Verified against `origin/main` @ `26b590699d`.** The complexity figures. The two divergent obstacle tables and their differing predicates. The `Continuing` retry loop and `GetStatus(null)` returning `Invalid`. `PathFlags.Access` declared but never set by `GetFlags`. The `Access` breadcrumb set for the presence of an `AccessReaderComponent` with no check on `Enabled` or empty `AccessLists`, against `AccessReaderSystem` returning allowed in both cases. `Firelock` composing `AccessReader` with `access: [[Maintenance]]`. `TryPry` resolving `PryingComponent` from its `tool` argument, which the call site passes as the NPC itself. `MobGoliath` carrying `HTN` with no `Nav` keys and no `PryingComponent`. Which stages are parallel and which are not.
 
-**Taken from the code's own comments, not re-measured.** The 90% graph-maintenance figure.
+**Taken from the code's own comments, not re-measured.** The 90% graph-maintenance figure, from the class comment on `PathfindingSystem`.
+
+**Taken from [NPC and Drone AI Rewrite Design](NPC-and-Drone-AI-Rewrite-Design), not re-verified here.** The 248-agent benchmark and the 4% share of tick. The `ConstantlyReplan` behavior of ship brains and the unimplemented MTR early-out in `HTNPlanJob`. The physics arc's 15 to 16% parallel-broadphase result, which comes from [Potential Future Projects](Potential-Future-Projects).
 
 **Literature, 2026-08-09.** The flow-field crossover, the D* Lite change-rate threshold, and the `dtTileCache` asymmetry. This was one search pass, not a review: results were heavily polluted with engine-tutorial content, the multi-threaded paper is Unity-based and reports FPS rather than server tick, its single-threaded baseline looks implausibly weak, and it was read as a fetched summary rather than full text. Nothing SS14-specific or from comparable simulation-heavy games was found.
 
