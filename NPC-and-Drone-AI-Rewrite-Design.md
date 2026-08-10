@@ -146,6 +146,15 @@ HTN all the way down: Director / Commander / Squad / Agent, each a server-only n
 
 Collapse is graceful in both directions: every agent has a base-instinct floor (the lone carp case is the common case), and coordinated branches gate on soft orders above it. Succession is eligibility-gated; orphaned agents either degrade to instinct or re-attach to a surviving tier.
 
+**Halo 3's leadership system is close prior art and it is cheaper than this design assumes.** Reviewed 2026-08-10. Four things transfer:
+
+- **Leadership is emergent from rank, not authored.** "When a group of characters shares an objective, the highest ranked character in that group will be assigned the leadership of all the other characters in that objective." Ties produce one leader and the rest become peers; everyone else is a follower. A squad forms from a per-prototype rank plus a shared objective, with no squad entity to construct or maintain. That is a materially cheaper starting point than building the Squad tier as an entity first.
+- **Hierarchy is expressed spatially through position filtering.** The leader draws from a restricted subset of firing positions toward the back of the encounter and near whatever the group is protecting; followers fan out in front. The visible command structure is a filter over existing positions, not new behavior.
+- **Orders synchronize phase, not action.** The group pauses before engaging until the leader orders the attack, and the leader likewise orders the search and the grenade barrage. Orders gate transitions between phases rather than dictating what each member does inside one, which is consistent with the soft-order rule above.
+- **Killing the leader breaks the group, per archetype and temporarily.** See the break table on [NPC Agent Behaviors Design](NPC-Agent-Behaviors-Design). This is the succession question answered from the other direction: rather than promoting a replacement, the group degrades visibly and then recovers.
+
+One small feature worth stealing outright: Halo's squad patrol slows faster units so they do not outrun slower ones. Trivial, and it is most of what makes a mixed group read as a group.
+
 **The instinct floor is patrol, investigate, alert, and search, and it is load-bearing twice over.** It is what every agent falls back to, and following the Killzone 3 precedent this design cribs from, a squad perceives nothing directly and builds its world state entirely from member messages. Mob perception is therefore not a mob feature the tiers will duplicate later; it is the only sensory input the tiers will ever have. That has a consequence for how it is built: a stimulus must be a record carrying position, kind, strength, and timestamp with decay, not a boolean alert flag, because a flag produces the same visible behavior and none of the substrate.
 
 None of it exists today, and both halves are designs in their own right: [NPC Perception Design](NPC-Perception-Design) for how an agent comes to know something, and [NPC Agent Behaviors Design](NPC-Agent-Behaviors-Design) for what it does about it.

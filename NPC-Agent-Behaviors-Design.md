@@ -34,6 +34,26 @@ Two smaller lessons worth carrying. Halo's parameters live per-archetype in the 
 
 For creatures, theHunter: Call of the Wild contributes a different model. Animals are driven by needs (eating, drinking, sleeping, roaming between need zones) rather than by combat states, herds move when a leader decides and others follow after finishing what they were doing rather than departing in sync, and species carry distinct sensory profiles. Its load-bearing design lesson is about legibility: animals produce an audible alert before fleeing, because "if responses seemed random, players would perceive poor AI." A creature that flees silently reads as broken; one that calls first reads as alive.
 
+### Scariness is one number, and it drives a lot
+
+Halo 3 publishes two independent per-character values: a **leadership rank** and a **scariness**. They are genuinely independent, and the interesting cases are the asymmetric ones. A Hunter has rank 0 and scariness 16; a Brute Chieftain has rank 100 and scariness 6; a Grunt is 0 and 0.
+
+Scariness is the input to Halo 2's `Scary target retreat` and `Scary-target-cover`, meaning "my target is facing me, is aware of me, and is very scary". So a single float per prototype, compared against the observer's own, drives an entire family of fear responses without any new system. It is the cheapest good idea on this page.
+
+### Morale breaks are per-archetype, and they resolve
+
+Halo 3's leadership system adds a **break**: kill the leader and the followers break, expressed differently per character type.
+
+| Archetype | Break | Resolution |
+|---|---|---|
+| Brutes | Scatter to cover, or charge if the target is close | Re-emerge after a few seconds and resume |
+| Grunts | Flee outright, seeking cover or just bumbling | Calm down once unthreatened and resume |
+| Jackals | Huddle around a central point, crouched behind shields, still firing | Break the huddle once unthreatened and resume |
+
+Three things to take from this. Break behavior is **per archetype**, so the same trigger produces visibly different creatures. Every break is **temporary and resolves back to normal**, which is the same rule as retreat needing an ambush path. And the huddle is not simply worse for the enemy: concentrated fire is dangerous but grenade-vulnerable, so breaking changes the tactical problem rather than ending it.
+
+The stated design intent is worth quoting because it is the same lever as styles: this increases "the variety of encounter mechanics without requiring increased variations in character types". Variety from a mechanic, not from more prototypes.
+
 ## The roster
 
 Sorted by cost. "Authorable" means a YAML compound over operators that already exist, with no C# at all.
@@ -59,6 +79,8 @@ Sorted by cost. "Authorable" means a YAML compound over operators that already e
 | Re-engage after retreating | All | New code | the return path that stops flight reading as a bug |
 | Charge when cornered | Melee | New code | prevents jittering against a wall |
 | Peer-death morale check | All | New code | probabilistic retreat when an ally dies |
+| Fear a scary target | All | New code | one float per prototype, compared against your own |
+| Break when the leader dies | All | New code | per-archetype expression, resolves back to normal |
 | Return to a home position | Creature | New code | nothing of the kind exists |
 | Need-driven idle: feed, drink, rest | Creature | New code | theHunter's model; partly exists as grazing |
 | Herd follow with a leader | Creature | New code | followers finish their action first, no sync departure |

@@ -91,7 +91,7 @@ Bungie names four, and all four apply to us:
 | Runtime | Halo's budget was 30 Hz. Ours is the tick, against a subsystem where graph maintenance already dominates |
 | Mental bandwidth | Contributors lose control when the system becomes inscrutable, which is the stated motivation for the whole rewrite |
 
-> **Note:** Bungie shipped an in-game emotion visualizer (`ai_render_emotions 1`) that shows how much danger a selected character believes it is in. That is the strongest external support found for the rewrite's decision to ship `Debug/` in the first phase rather than last.
+> **Note:** Bungie shipped an in-game emotion visualizer (`ai_render_emotions 1`) showing how much danger a selected character believes it is in, alongside toggles for rendering all actors, objectives, paths, command scripts, and sector BSPs. Five or six console switches covering knowledge, intent, and movement. That is the strongest external support found for the rewrite's decision to ship `Debug/` in the first phase rather than last, and it is a usable target list for what ours should show.
 
 ## Open questions
 
