@@ -176,6 +176,7 @@ Every edit carries a `// Triad:` marker and upstream code is commented out rathe
 - [On dynamic multi-agent pathfinding methods: review, simulations and modifications](https://arxiv.org/pdf/2606.03735), the load-bearing source for the algorithm table
 - [dtTileCache Class Reference, Recast Navigation](https://recastnav.com/classdtTileCache.html)
 - [Optimizing Navigation Mesh Generation Speed, Unreal Engine](https://dev.epicgames.com/documentation/unreal-engine/optimizing-navigation-mesh-generation-speed-in-unreal-engine), for the tile-size band
+- [Three States and a Plan: The A.I. of F.E.A.R.](https://www.gamedevs.org/uploads/three-states-plan-ai-of-fear.pdf), Jeff Orkin, GDC 2006, for replanning on a discovered obstacle and recording the failure
 - [Multi-threaded Recast-Based A* Pathfinding for Scalable Navigation in Dynamic Game Environments](https://arxiv.org/html/2602.04130v1), read in full and assessed as weak; cited here only so the assessment is checkable
 - [Recast: dynamically update or regenerate navmesh](https://groups.google.com/g/recastnavigation/c/F9mRO_eimEI)
 - [Comparison of Flow Field and A-Star Algorithm](https://ijmra.in/v5i9/Doc/20.pdf)

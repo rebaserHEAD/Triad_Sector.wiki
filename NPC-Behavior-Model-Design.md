@@ -50,6 +50,10 @@ Halo's hints carry information "too expensive (or impossible) to derive at run-t
 
 That last property is the one that transfers best, because SS14 is built from prototypes with inheritance. A hint component on a prototype makes every table climbable, every locker searchable and every window a sniping position with no map annotation at all. Halo had to build this; we get it from the prototype system we already have. This resolves the hand-placed-versus-generated question left open on [NPC Agent Behaviors Design](NPC-Agent-Behaviors-Design) in favor of neither: hints ride on prototypes.
 
+The second half of Halo's spatial model matters to us more than the first. Static firing positions are hand-placed because designers can do that once per level, but positions around **dynamic** obstacles are generated at runtime: "if an actor is looking for cover, it will generate firing points around nearby obstacles", specifically vehicles, destructible blocks, and other actors. Bungie even sketches an object that offers cover "only if you melee me first".
+
+Our world is entirely the dynamic case. Every wall is a destructible anchored entity on a player-built or procedurally generated grid, so the runtime-generation path is the only one that applies and the hand-placed path never does. That is a useful inversion to hold: the part Halo treated as the fallback is our default.
+
 ### Archetype variation by capability, not by allowlist
 
 Halo varies archetypes with styles, meaning explicit allowlists and blocklists over behaviors. F.E.A.R. reaches the same end differently: an agent simply cannot plan a branch whose actions it does not possess. Orkin's example is a rat carrying the same goal set as a soldier, `Patrol` and `KillEnemy`, that never attacks anything because it has no offensive actions.
