@@ -55,6 +55,8 @@ The full design is already on this wiki: [NPC and Drone AI Rewrite Design](NPC-a
 
 **Start here.** The remaining Phase 0 fixes are small and independent of the rewrite. They are worth landing on their own merit whether or not the larger design is ever revived.
 
+**Note:** as of 2026-08-09 the mob half is no longer parked. The agent tier's base-instinct floor, meaning door traversal, patrol, perception, and the authoring surface, is being built on the inherited planner under [NPC Instinct Floor Design](NPC-Instinct-Floor-Design). Only the clean-sheet core and the orchestration tiers remain parked here.
+
 ## Engine physics modernization
 
 Prod profiling identified `PhysicsSystem` as the single largest tick cost. An engine-side modernization was implemented and measured across several phases on a private RobustToolbox fork, then shelved.

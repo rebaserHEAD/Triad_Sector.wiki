@@ -34,6 +34,7 @@ Pages are grouped by kind, and each one opens with a status line saying how far 
 
 ## Design
 
+- [NPC Instinct Floor Design](NPC-Instinct-Floor-Design) - door traversal, patrol, perception, and the authoring surface, built on the inherited planner
 - [NPC and Drone AI Rewrite Design](NPC-and-Drone-AI-Rewrite-Design) - clean-sheet HTN rewrite plus the tiered orchestration layer
 
 ## Backlog

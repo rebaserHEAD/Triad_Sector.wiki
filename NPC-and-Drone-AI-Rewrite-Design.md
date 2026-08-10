@@ -4,6 +4,8 @@
 
 This page is the working design for rebuilding our NPC and ship drone AI. It exists so the next person who touches AI code has a map, a contract, and a way to verify they didn't break anything. The current system is largely untouched because nobody can predict what a change will break. Fixing that is a design goal, not a side effect.
 
+> **The mob half is proceeding ahead of this page.** [NPC Instinct Floor Design](NPC-Instinct-Floor-Design) builds the agent tier's base-instinct floor on the inherited planner, as a deliberate departure from the core-first sequencing below. This page keeps the clean-sheet core and the orchestration tiers, and stays parked.
+
 **What runs today is documented separately**, starting at [NPC AI](NPC-AI) and continuing through [NPC AI HTN Core](NPC-AI-HTN-Core), [NPC AI Utility Queries](NPC-AI-Utility-Queries), [NPC AI Factions](NPC-AI-Factions), [NPC AI Mob Behavior](NPC-AI-Mob-Behavior), and [NPC AI Ship Drones](NPC-AI-Ship-Drones). Read those for the current shape; read this one for where it should go.
 
 Resumption notes and the branch state live in [Potential Future Projects](Potential-Future-Projects).
@@ -213,7 +215,7 @@ Director/Commander/Squad/Agent on top of a proven core, plus the first coordinat
 
 - Director shape: encounter/wave pacer vs fleet tactical coordinator.
 - The concrete agent-count scaling target.
-- Whether patrol/wander lands in Phase 1 (as the first new sensor + behavior pair, it is a good proof of the authoring loop).
+- Whether the mob instinct floor is a better Phase 1 spike subject than the ship archetypes. Answered in part on 2026-08-09: patrol and wander no longer wait on Phase 1 and are being built on the inherited planner, per [NPC Instinct Floor Design](NPC-Instinct-Floor-Design). What is still open is whether the spike should measure that workload instead of autopilot, since patrolling and searching mobs stress gather-phase LOS continuously and idle drones do not.
 
 ## How to contribute a behavior (once Phase 1 lands)
 
