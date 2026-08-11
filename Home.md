@@ -12,6 +12,7 @@ Pages are grouped by kind, and each one opens with a status line saying how far 
 
 ## Reference
 
+- [Continuous Integration](Continuous-Integration) - every check that can gate a pull request, what runs on a push to main, and the inherited workflows that never fire here
 - [NPC AI HTN Core](NPC-AI-HTN-Core) - blackboard, compounds, operators, the planner, the update loop, sleep and wake, debug surface
 - [NPC AI Utility Queries](NPC-AI-Utility-Queries) - how a target gets picked: gatherers, filters, considerations, curves, and the scoring maths
 - [NPC AI Factions](NPC-AI-Factions) - the relation model, per-entity exceptions, and how ship IFF is wired
