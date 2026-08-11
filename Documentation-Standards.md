@@ -1,5 +1,5 @@
 **Status:** committed
-**Verified:** 2026-08-07 against every page on this wiki
+**Verified:** 2026-08-10 against every page on this wiki
 **Scope:** every page on this wiki. The in-game guidebook is a separate surface with its own style and is out of scope.
 
 This page is the contract for writing here. It exists so that nobody has to second-guess how a page should be written, formatted, or placed. Every page on this wiki answers two questions before its first sentence: what **kind** of page it is, and how much you should **trust** it.
@@ -21,8 +21,8 @@ Five kinds. Every page is exactly one of them.
 | Kind | Answers | Reader is | Voice | Example |
 |---|---|---|---|---|
 | **Guide** | "How do I…?" | at work, doing | second person, imperative | [Running the Edison Supermatter](Running-the-Edison-Supermatter) |
-| **Reference** | "What is…?" | at work, checking a fact | neutral, declarative | none live today |
-| **Explanation** | "Why…?" | away from the keyboard | discursive, may hold opinion | none live today |
+| **Reference** | "What is…?" | at work, checking a fact | neutral, declarative | [Continuous Integration](Continuous-Integration) |
+| **Explanation** | "Why…?" | away from the keyboard | discursive, may hold opinion | [Ship Save System](Ship-Save-System) |
 | **Design** | "What should we build?" | deciding | first person plural, argued | [NPC and Drone AI Rewrite Design](NPC-and-Drone-AI-Rewrite-Design) |
 | **Index** | "Where is…?" | navigating | terse | [Home](Home), [Potential Future Projects](Potential-Future-Projects) |
 
@@ -220,6 +220,7 @@ Required sections per kind. Add more freely; do not drop these.
 `Title-Case-Words-Hyphenated.md`. GitHub renders the file name as the page title, converting hyphens to spaces.
 
 - Capitalize the first word and every principal word. Leave articles, prepositions, and conjunctions lowercase: `Running-the-Edison-Supermatter`.
+- **ASCII only, and never a colon.** A colon cannot exist in a Windows filename, so a page named with one makes the whole wiki impossible to clone on Windows; worse, the failed checkout leaves every existing page staged as a deletion, so a careless `git commit -a` wipes the wiki. A Unicode hyphen (U+2010) is legal but looks identical to `-` while breaking every link written with the ASCII one. Both were hit on the upstream wiki on 2026-08-10.
 - Subpages carry the parent as a prefix: a subpage of `Foo-Records` is `Foo-Records-Describe`.
 - No dates, no numbers, no underscores, no abbreviations that are not already used in the code.
 
