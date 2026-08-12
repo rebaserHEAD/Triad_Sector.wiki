@@ -1,5 +1,5 @@
 **Status:** committed
-**Verified:** 2026-08-10 against `upstream/main` @ `8d4d4b5298`
+**Verified:** 2026-08-11 against `upstream/main` @ `e8d1ab56bb`
 **Scope:** the 28 GitHub Actions workflows on `Triad-Sector/Triad_Sector`, from a pull request opening to a build landing on Robust.Cdn. The deploy chain past that handoff (watchdog notification, round-end restart) and the prod host itself are out of scope.
 
 Every check that can gate a pull request, everything that runs on a push to `main`, and which workflows are inherited scaffolding that never fire here. Read this before requiring a status check or editing a trigger.
@@ -13,13 +13,15 @@ flowchart LR
     Merge --> Push[Push-triggered workflows]
     Merge --> Bot[PR Changelogs bot]
     Bot --> Entry[Triad.yml commit]
-    Push --> Pub[Publish]
-    Pub --> Pre[Preflight: SHA on CDN?]
+    Cron["Daily cron: 21:00 / 22:00 UTC"] --> Pub[Publish]
+    Dispatch[workflow_dispatch] --> Pub
+    Pub --> Season[DST guard: right cron entry?]
+    Season --> Pre[Preflight: SHA on CDN?]
     Pre --> CDN[Robust.Cdn]
     CDN --> Out[Out of scope: watchdog, round end]
 ```
 
-The bot's commit is filtered out of every push-triggered workflow, so it does not start a second wave. That filter is the subject of [Known edges](#known-edges).
+The bot's commit is filtered out of every push-triggered workflow, so it does not start a second wave. That filter is the subject of [Known edges](#known-edges). `Publish` is not push-triggered at all as of PR #500 (below), so the bot's commit reaching `main` cannot queue a second `Publish` run the way it once could.
 
 ## Named checks
 
@@ -57,7 +59,7 @@ Three named checks only run when a pull request touches certain paths.
 
 ## What runs on a push to main
 
-Eight workflows trigger on `push` to `main`. Seven are the validators above; the eighth is `Publish`.
+Seven workflows trigger on `push` to `main`, exactly the validators above. `publish.yml` is **not** one of them; see [Publish and the CDN handoff](#publish-and-the-cdn-handoff).
 
 | Workflow | Branches | `paths-ignore` |
 |---|---|---|
@@ -68,7 +70,6 @@ Eight workflows trigger on `push` to `main`. Seven are the validators above; the
 | `validate-rsis.yml` | `main`, `staging`, `stable` | `Resources/Changelog/**` |
 | `validate_mapfiles.yml` | `main`, `staging`, `stable` | `Resources/Changelog/**` |
 | `test-packaging.yml` | `main`, `staging`, `stable` | negated inside `paths` |
-| `publish.yml` | `main` | `Resources/Changelog/**` |
 
 `test-packaging.yml` sets `paths` on push, and GitHub rejects `paths` and `paths-ignore` together for one event, so it carries `!Resources/Changelog/**` as the last entry in its `paths` list instead. Its `**.yml` include otherwise matches `Resources/Changelog/Triad.yml`.
 
@@ -96,7 +97,23 @@ Because `BOT_TOKEN` is a personal access token rather than the built-in `GITHUB_
 
 ## Publish and the CDN handoff
 
-`publish.yml` runs on push to `main` and on manual dispatch, in two jobs.
+`publish.yml` runs on a daily cron and on manual dispatch, in two jobs. It was push-triggered from #489 (2026-08-10) until #500 (2026-08-11): per-merge builds bought nothing, because restart cadence is capped by round end regardless of publish frequency, and the changelog bot's trailing commit had to be path-ignored to stop it queuing a second publish per pull request. That path-ignore then meant a pull request whose only follow-up was a changelog-only commit sat unpublished until someone remembered to dispatch the workflow manually, which is what happened with #497 and #499. A daily cron removes the race: it picks up whatever landed on `main` since the last tick, atomically, with no debounce to reason about.
+
+### The DST guard
+
+GitHub Actions `schedule` is UTC-only with no timezone awareness, so a single cron entry cannot track "5PM Eastern" across the March/November transitions. `publish.yml` instead carries two entries and a runtime guard that picks the one matching today's actual offset:
+
+```yaml
+schedule:
+  - cron: '0 21 * * *' # 5PM EDT (UTC-4)
+  - cron: '0 22 * * *' # 5PM EST (UTC-5)
+```
+
+The `preflight` job's first step, `Skip if wrong DST cron entry`, reads `TZ="America/New_York" date +%z` at run time and compares it against `github.event.schedule`. A `workflow_dispatch` run always proceeds; a `schedule` run only proceeds when the firing cron entry matches today's real Eastern offset. The other entry sets `proceed=false` and the rest of `preflight`, gated on `steps.season.outputs.proceed == 'true'`, is skipped.
+
+> **Note:** this means **two `Publish` runs appear every day, by design.** One matches and runs the full pipeline; the other exits in a few seconds with an explicit `::notice::` explaining why. That is not a double-fire and it does not double-publish: `build` only runs when `preflight` set `should_publish`, which itself sits behind the season gate. Verified on the design's first live fire, 2026-08-11: run [31539056881](https://github.com/Triad-Sector/Triad_Sector/actions/runs/31539056881) (cron `0 21`, fired 21:41 UTC) matched `-0400` and published in 11m; run [31542680746](https://github.com/Triad-Sector/Triad_Sector/actions/runs/31542680746) (cron `0 22`, fired 22:30 UTC) still read `-0400`, correctly did not match `0 22`'s `-0500` expectation, and no-opped in 7s.
+
+`workflow_dispatch` stays available for anything that needs to ship same-day rather than waiting for the next tick.
 
 `preflight` GETs `https://cdn.triad-sector.com/fork/Triad/version/<sha>/manifest` and sets `should_publish`:
 
@@ -156,6 +173,7 @@ Inherited from the fork chain and either gated to another repository or pointed 
 - **`ACTIONS_STEP_DEBUG` is enabled,** so run logs are large. One failed `Publish` job's log was 16,780 lines.
 - **`Tools/publish_multi_request.py` is diverged but unmarked.** `ROBUST_CDN_URL` is `https://cdn.triad-sector.com/` and `FORK_ID` is `Triad`, both ours rather than upstream's, with no `# Triad:` comment on either. A merge that touches those lines will not surface a conflict the way a marked edit would.
 - **The fork has no CI.** `rebaserHEAD/Triad_Sector` has Actions enabled but zero secrets, zero variables, and zero runs to date. Branches pushed there are not validated; validation happens when a pull request opens against upstream.
+- **`schedule` fires late under GitHub's queue load, sometimes by tens of minutes.** The `0 21 * * *` and `0 22 * * *` entries fired at 21:41 and 22:30 UTC on their first live day, not 21:00/22:00. The DST guard reads the real offset at execution time regardless, so a delayed fire still resolves correctly; it just means "5PM Eastern" is approximate by design, not just by season.
 
 ## Where the code lives
 
