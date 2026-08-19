@@ -6,7 +6,7 @@ The drydock replaces ship saving outright. A player stores a deeded ship at a co
 
 > **Read this page for direction.** [Ship Save System](Ship-Save-System) describes the system that runs today, and continues to describe it until the retirement completes.
 
-This page is the hub for the design. [Drydock State Fidelity Design](Drydock-State-Fidelity-Design) covers how state the engine serializer cannot write is preserved anyway. [Ship Save Retirement Design](Ship-Save-Retirement-Design) covers the order the old system comes out in.
+This page is the hub for the design. [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design) walks both paths in the order the code runs them, and carries the dependency inventory and the engine drift assessment. [Drydock State Fidelity Design](Drydock-State-Fidelity-Design) covers how state the engine serializer cannot write is preserved anyway. [Ship Save Retirement Design](Ship-Save-Retirement-Design) covers the order the old system comes out in.
 
 ## The whole idea
 
@@ -120,8 +120,11 @@ The drydock touches three things this fork does not own, and each will fight a f
 
 **The database schema is shared.** New tables and a new migration land in `Content.Server.Database`, which every fork in the chain also migrates. The migration must be generated for both providers in the same change, or the snapshot desyncs and the next migration anyone writes is malformed.
 
+**The engine is nine major versions ahead of what this was written against**, and one dependency does not exist in this fork at all. Both are assessed on [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design); the short version is that the serialization surface the design rests on is present at our pin, and the missing dependency is 67 lines.
+
 ## Related pages
 
+- [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design), both paths in order, plus the port's dependency and engine drift surface
 - [Drydock State Fidelity Design](Drydock-State-Fidelity-Design), the layer that preserves what the serializer drops
 - [Ship Save Retirement Design](Ship-Save-Retirement-Design), the order the current system comes out in
 - [Ship Save System](Ship-Save-System), the system that runs today
