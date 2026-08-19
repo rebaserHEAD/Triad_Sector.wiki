@@ -102,9 +102,9 @@ The implementation binds to a specific set of this fork's systems. All but one a
 | Ship repair data | Monolith | yes |
 | Vending machine inventory entry, lathe recipe batch | Wizards' Den | yes |
 | Station AI, nuke, singularity, HTN, node container | Wizards' Den | yes |
-| Ship size classification | the reference implementation | **no** |
+| Ship size classification | the reference implementation | yes, ported 2026-08-19 |
 
-**Ship size classification has to come across too.** It is small: an enum of six hull classes and one system with three methods, classifying a grid by its filled tile count against five breakpoints. The drydock uses exactly one call from it, to populate the size class column on the index row. The engine call it rests on, filled tile count on the shared map system, does exist in our engine.
+**Ship size classification was the one gap and it is now closed.** It is an enum of six hull classes plus one system that classifies a grid by its filled tile count against five inclusive breakpoints: Cutter to 96 tiles, Corvette to 192, Frigate to 384, Cruiser to 768, Capital to 1536, and SuperCapital above that. The drydock uses exactly one call from it, to populate the size class column on the index row. It lives at `Content.Shared/_Triad/ShipSize/`, and its 13 breakpoint cases pass.
 
 ## Engine drift
 
@@ -117,6 +117,8 @@ Two checks have been run and both came back clean.
 **The serialization surface the drydock leans on hardest exists in our engine.** Both save and load entry points are present at `287.0.0`, including the reader and writer overloads that make the in-memory path possible without a temporary file, and both options structs are present.
 
 That is not a clearance for the whole port, only for its riskiest single dependency. The remaining drift surface is every other engine call in roughly 2,500 lines, and the honest expectation is that some of it moved.
+
+**Drift is not hypothetical, and the first ported file hit it.** Ship size classification came across with its integration test, which reached for a map manager property on the server test instance and for map and grid creation on the map manager itself. None of the three exist at `287.0.0`: the property is gone, and both creation calls now live on the shared map system. That is a two-line fix on a 67-line port, which is the encouraging reading, but it is also the first file out of the gate. Budget for this on every file rather than treating it as a surprise.
 
 ## Verification status
 
