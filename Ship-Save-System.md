@@ -1,5 +1,5 @@
 **Status:** committed
-**Verified:** 2026-08-07 against `fix/prod-error-sweep-2` @ `21089c15`
+**Verified:** 2026-08-07 against `fix/prod-error-sweep-2` @ `21089c15`, except the knobs table, re-checked 2026-08-19 against `feat/triad-drydock-system` @ `3c19023442`
 **Scope:** how a deeded ship grid becomes a file and comes back, and why the pipeline is shaped the way it is. Ship purchase, ship sale, the shipyard economy, and the offline-owner ship reaper are out of scope.
 
 Ship saving lets a player store their deeded ship at a shipyard console, keep the resulting file on their own machine, and call the same ship back in a later round. This page is the hub: what the pieces are, how they hook together, and which design choices explain the behavior people hit in play. The three reference pages below carry the tables.
@@ -7,6 +7,8 @@ Ship saving lets a player store their deeded ship at a shipyard console, keep th
 - [Ship Save System Pipeline](Ship-Save-System-Pipeline) is the ordered walk through both directions.
 - [Ship Save System Filtering](Ship-Save-System-Filtering) is every rule that decides what survives.
 - [Ship Save System Tamper Protection](Ship-Save-System-Tamper-Protection) is the signing envelope and its audit trail.
+
+This system is being replaced. [Drydock System Design](Drydock-System-Design) is what replaces it and [Ship Save Retirement Design](Ship-Save-Retirement-Design) is the order it comes out in. Everything on this page describes what runs today and stays accurate until that retirement completes.
 
 > **Note:** on `origin/main` @ `ec7d1b0` the shipyard files differ from the verified branch only in `[Dependency]` field modifiers, so every behavior described here holds on both.
 
@@ -75,7 +77,6 @@ That design gives players durable ownership of their ships across server wipes, 
 | `triad.load_ship_price` | `0.3` | Fraction of grid appraisal charged to call a ship back |
 | `triad.tamper_mode` | `notify` | `off`, `notify`, or `enforce`. Unrecognised values fall back to `notify` |
 | `triad.tamper_signing_keys_dir` | `./triad-signing-keys` | Directory holding the private-key PEM files |
-| `triad.tamper_admin_page_size` | `50` | Default page size for the audit panel, clamped server-side to 1-500 |
 
 Per-console gating is prototype-side rather than cvar-side: `ShipSaveWhitelist` and `ShipSaveBlacklist` on `ShipyardConsoleComponent` decide who may use save and load at all, and the client hides the whole save and load strip for a player who fails the check.
 

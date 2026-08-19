@@ -1,5 +1,5 @@
 **Status:** committed
-**Verified:** 2026-08-07 against `fix/prod-error-sweep-2` @ `21089c15`
+**Verified:** 2026-08-07 against `fix/prod-error-sweep-2` @ `21089c15`, except the admin panel page size, re-checked 2026-08-19 against `feat/triad-drydock-system` @ `3c19023442`
 **Scope:** the signing envelope, the key store, the load decision, permits, and the audit trail. What goes into the signed payload is on [Ship Save System Filtering](Ship-Save-System-Filtering); where signing sits in the flow is on [Ship Save System Pipeline](Ship-Save-System-Pipeline).
 
 Saved ships live on the player's disk, so the server cannot assume the file it gets back is the file it sent. Tamper protection signs every save with a server-held RSA key and, in enforce mode, refuses to load anything that key did not sign. The authority is the server's own key, active or retired, not an admin trust flag.
@@ -152,7 +152,9 @@ The flag is deliberately coalescing: many committed batches between ticks collap
 | Audit feed | Same panel | Scoped to one round, with round-time bounds, player, event type, and ship name filters |
 | Permit grant and revoke | Same panel | Writes a permit row and a `PermitGranted` or `PermitRevoked` audit row |
 
-Page size defaults to `triad.tamper_admin_page_size` (`50`) and is clamped server-side to 1-500. The panel resolves player and admin names from live sessions first and the database second, falling back to a short guid in the render layer.
+Page size is requested by the client in each audit page message and clamped server-side to 1-500. The server field it lands in starts at `50`, so that is the effective default until the panel asks for something else. The panel resolves player and admin names from live sessions first and the database second, falling back to a short guid in the render layer.
+
+> **Note:** this page previously described the default as coming from a `triad.tamper_admin_page_size` cvar. Nothing ever read that cvar and it was removed on 2026-08-19; the clamp was real, the cvar was not.
 
 ## Client-side guards
 
