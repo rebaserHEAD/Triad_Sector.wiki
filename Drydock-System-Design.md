@@ -1,0 +1,127 @@
+**Status:** published
+**Verified:** 2026-08-19 against `feat/triad-drydock-system` @ `3c19023442`
+**Scope:** the replacement store and retrieve system for deeded ships: where a stored ship lives, what identifies it, and the gates a store must pass. The state fidelity layer and the retirement of the system that runs today are separate pages, linked below. Ship purchase, ship sale, and the shipyard economy are out of scope.
+
+The drydock replaces ship saving outright. A player stores a deeded ship at a console and the server files it in its own database under a stable identity; retrieving it rebuilds the ship at the requesting station. Nothing about the stored ship passes through the player's machine.
+
+> **Read this page for direction.** [Ship Save System](Ship-Save-System) describes the system that runs today, and continues to describe it until the retirement completes.
+
+This page is the hub for the design. [Drydock State Fidelity Design](Drydock-State-Fidelity-Design) covers how state the engine serializer cannot write is preserved anyway. [Ship Save Retirement Design](Ship-Save-Retirement-Design) covers the order the old system comes out in.
+
+## The whole idea
+
+Keep the engine's grid serializer, which is good at structure, and stop trusting it with everything else. Move the resulting document off the player's disk and into the server database under a stable ship identity with revisioned blobs, so the artifact is never client-reachable and never hand-editable. Add a fidelity layer for the state the serializer drops, and a validation backstop that refuses to file a bad blob rather than filing one and discovering it at retrieve.
+
+## Why the current system has to go
+
+The system that runs today is not badly built, it is built on a premise that stopped holding. Three of its properties are load-bearing and all three are wrong for what the fork now does.
+
+**The artifact lives on the player's disk.** The server hands the envelope down and keeps no copy. That was a deliberate feature, durable player ownership across wipes, and it is the direct cause of everything else: the RSA signing envelope, the key store, the migration permits, and the audit feed all exist only because a file a player holds is a file a player can edit.
+
+**What persists is decided by two hand-curated tables.** A deny-by-default purge over live entities, then a strip-and-refill sanitizer over the serialized document. Neither derives its rules from anything; both are lists someone maintains. A loose item type that nobody remembered to mark is silently deleted on save, and a component that needed stripping and is not in the table silently survives. [Ship Save System Filtering](Ship-Save-System-Filtering) enumerates both tables, and their size is the point.
+
+**Machine contents are reverted, not stored.** Vending and dispenser inventories regenerate from the prototype at load. A player who restocks a booze dispenser or buys a vending machine down gets it back at prototype defaults, which reads as silent loss to them and as a free restock to anyone who notices.
+
+The common root is that a baseline-plus-delta model over prototypes cannot survive players modifying their ships heavily, which is exactly what this fork's players do. Patching the tables makes each individual symptom go away and leaves the shape intact.
+
+## The storage model
+
+A stored ship is two rows and a blob, not a file.
+
+| Table | Holds | Key |
+|---|---|---|
+| `ship_storage` | the hot index: identity, owner, name, vessel prototype, prototype fingerprint, engine format version, checksum, size, current revision, timestamps | `ship_guid` |
+| `ship_storage_blob` | one cold revision: the compressed document and the checksum of its uncompressed form | `ship_guid` plus `revision` |
+
+Blobs cascade-delete with their parent row. Both tables are indexed on the columns that get queried: owner, and prototype fingerprint.
+
+Four properties of that shape carry most of the design.
+
+**Identity is a `Guid` that outlives the grid.** The ship keeps one id across store and retrieve cycles, so the deed, the shuttle record, and the station can all be rebound to the same ship rather than to a fresh one that merely looks similar.
+
+**Blobs are revisioned rather than overwritten.** Each store files a new revision against the same ship. That turns a corrupt or mis-serialized store from a data-loss event into a bad revision sitting next to good ones.
+
+**The checksum covers the uncompressed document, per revision.** Retrieve verifies integrity before it tries to rebuild anything, which distinguishes a storage fault from a serializer fault.
+
+**Blobs are compressed by the game server, not by the database.** The Postgres column is set to `STORAGE EXTERNAL` so that TOAST stores the value out of line without attempting to recompress data that arrives already compressed.
+
+> **Note:** the blob is still engine grid YAML. The replacement is not a new serialization format, it is a new custodian for the same document plus a layer that fixes what the document cannot say.
+
+## The store gates
+
+A store either succeeds or refuses with a reason, and a refusal leaves the live grid untouched. That distinction matters more than it looks: the failure mode worth engineering against is a half-committed store, where the grid is gone and the blob is bad.
+
+| Outcome | Meaning |
+|---|---|
+| `Success` | serialized, filed, and the grid despawned |
+| `SerializeFailed` | the engine map serializer could not write the grid |
+| `OrganicsAboard` | a living, sapient occupant is aboard, by player session or live mind |
+| `HazardAboard` | an armed nuke, an active countdown, or a singularity is aboard |
+| `ValidationFailed` | the round-trip backstop found the fresh blob disagrees with the live grid |
+
+`ValidationFailed` is the one worth stating plainly, because it is the design's answer to the class of bug that has hurt this system before. Before any revision is filed, the freshly serialized blob is compared back against the live grid on persistent state. A disagreement aborts the store, files nothing, and leaves the ship where it is, so a serializer regression cannot silently drop or half-commit a ship. It converts a silent data-loss bug into a loud refusal.
+
+## Decisions
+
+**Locked.**
+
+| Decision | Why |
+|---|---|
+| Ship state lives in the server database, never on the client | Removes the entire tamper surface rather than mitigating it |
+| The engine grid serializer keeps ownership of structure | It is correct about which prototypes exist and where; the problem was never structure |
+| Blobs are revisioned, never overwritten in place | A bad store becomes a bad revision instead of a lost ship |
+| A store that cannot be validated is refused, not filed | Half-committed stores are the expensive failure, not refused ones |
+| The system lands under `_Triad` as new work | It is our own previously unpublished code, not a port of somebody else's content, so the keep-origin-namespace convention does not apply |
+| The reserved sidecar type key is renamed before anything is stored | The key is written into stored data; changing it after ships exist in the database breaks restore for every one of them. It is free to change now and expensive later |
+| Tamper protection retires with the old system | Its threat model is a client-held file, which stops existing |
+
+**Open.**
+
+| Decision | What it blocks |
+|---|---|
+| Whether ships saved under the current system must survive the cutover | Decides whether the import bridge is a real feature or a throwaway script, and whether the tamper key store outlives the switch. See [Ship Save Retirement Design](Ship-Save-Retirement-Design) |
+| Console and UI surface for browsing stored ships | Not yet designed. The stored-ship list, revision visibility, and what a player is shown on a refusal are all open |
+| Whether a player may hold more than one stored ship, and any cap | The schema permits many rows per owner; no policy has been decided |
+| Retention: whether old revisions are pruned, and on what rule | The schema grows without bound as written |
+
+## Rejected
+
+**Keeping the client-held file and hardening the signature.** This is what the current system already does, and the tamper apparatus is the result: RSA envelopes, a key store, per-player migration permits, an audit feed, and an admin panel to read it. That machinery is correct and it is all overhead against a threat that only exists because we hand the artifact to the player. Removing the premise removes the machinery.
+
+**Extending the purge and sanitizer tables until they are complete.** The tables cannot be completed, because completeness is a moving target: every new loose item type is a new latent entry. The measurement that settles it is on the current system, where the keep-marker is carried by 544 prototypes and the contraband marker by 469, all of it hand-applied, and a single missing entry is a silent deletion rather than an error.
+
+**Storing a structured state document instead of engine YAML.** Rejected because it means reimplementing the half of the problem the engine already solves correctly. Structure is not what the current system gets wrong.
+
+## Verification status
+
+**Measured, on this repo, 2026-08-19 against `feat/triad-drydock-system` @ `3c19023442`.** Marker carriage counts (544 and 469) came from the prototype index with inheritance folded in, re-run after a re-index on this branch; an earlier figure of 527 for the contraband marker was measured against a different checkout and was wrong. The current system's cvar surface was measured with two independent tools, each against a passing live control.
+
+**Read from the reference implementation, not yet present in this repo.** The schema, the store outcomes, the revision model, the checksum semantics, and the compression decision were read from the implementation this design is taken from. That code does not exist on any branch of this fork yet, so these claims cannot carry a ref into this repository until phase 1 lands. Treat them as a design intent that has running code behind it elsewhere, and re-stamp this page against a real commit when the port arrives.
+
+**Reasoned, not measured.** That the fidelity layer plus the validation backstop actually closes the machine-contents loss described above. The reference implementation carries 28 integration tests covering store, retrieve, gates, and fidelity, but they have not been run against this fork's content, and this fork's content is what decides whether the coverage is adequate.
+
+**Open, not yet examined.** Retrieve performance on large grids, database growth under revisioning, and the behaviour of the prototype fingerprint when a ship is stored across a content update.
+
+## Open questions
+
+1. Must ships stored under the current system survive the cutover?
+2. What does a player see when a store is refused, and can they act on it without an admin?
+3. Does the drydock replace the shipyard console's save and load strip, or sit beside it during the transition?
+4. What is the retention policy for old blob revisions?
+5. Does a stored ship remain retrievable after the vessel prototype it was built from changes or disappears?
+
+## Upstream surface
+
+The drydock touches three things this fork does not own, and each will fight a future merge.
+
+**The shipyard console is Frontier's.** Store and retrieve messages have to join `ShipyardConsoleComponent`'s message set alongside the existing save and load messages, which means editing `Content.Server/_NF/Shipyard/Systems/ShipyardSystem.cs` and the Frontier bound user interface. Both already carry Triad edits.
+
+**The shuttle deed is Frontier's.** Persisting ship identity across rounds means adding fields to `ShuttleDeedComponent`, which upstream also modifies.
+
+**The database schema is shared.** New tables and a new migration land in `Content.Server.Database`, which every fork in the chain also migrates. The migration must be generated for both providers in the same change, or the snapshot desyncs and the next migration anyone writes is malformed.
+
+## Related pages
+
+- [Drydock State Fidelity Design](Drydock-State-Fidelity-Design), the layer that preserves what the serializer drops
+- [Ship Save Retirement Design](Ship-Save-Retirement-Design), the order the current system comes out in
+- [Ship Save System](Ship-Save-System), the system that runs today

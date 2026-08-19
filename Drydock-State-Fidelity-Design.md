@@ -1,0 +1,114 @@
+**Status:** published
+**Verified:** 2026-08-19 against `feat/triad-drydock-system` @ `3c19023442`
+**Scope:** how state that the engine grid serializer cannot write is preserved across a drydock store and retrieve. The storage model, the console surface, and the retirement sequence are on their own pages. General engine serialization behaviour is out of scope except where it explains a gap.
+
+The engine grid serializer is correct about a ship's structure, which prototypes exist and where they sit, and it silently loses a specific class of state on the way through. This page is the design for the layer that closes that gap, and for why the gap is closed by adapting to content rather than by editing content.
+
+> **Read this page for direction.** [Ship Save System Filtering](Ship-Save-System-Filtering) describes how the system running today decides what survives, which is a different mechanism solving a different half of the problem.
+
+## The whole idea
+
+Before serializing, walk the grid and probe every populated data field to see whether the serializer can actually write it. For each field it cannot write, either capture the value into a sidecar riding on that same entity or strip it, then clear the live field so the serializer stops choking on it. After the grid is rebuilt at retrieve, re-apply what was captured and drop the sidecars.
+
+## Why the gap exists at all
+
+Three separate reasons a value survives in a live grid and not in a serialized one, and they need different answers.
+
+**No serializer exists for the type.** Vending machine inventory entries, market data, lathe recipe batches. The serialization manager throws when asked to write them, so the map serializer logs and aborts the whole grid. This is the largest bucket and the one that explains the machine-contents loss players actually notice.
+
+**The field is deliberately not written.** `DamageableComponent.Damage` is declared `[DataField(readOnly: true)]`, so the serializer never writes it by design. A damaged ship comes back pristine, which is a balance change nobody asked for. The obvious fix, storing a `DamageSpecifier`, does not work either: its own dictionary is `[IncludeDataField(readOnly: true)]`, so a field of that type serializes empty no matter what the containing component declares. The value has to be carried as a raw damage-type dictionary and rebuilt on the other side.
+
+**The value does not live on the entity.** Pipe net gas lives on the node group object graph, which the map serializer never visits, so it is not a serialization failure at all. It is state hanging off a structure that is rebuilt from scratch at load.
+
+## Probe, then capture or strip
+
+The layer's decision for each populated data field is a probe, not a list lookup, and getting the probe honest is the load-bearing detail.
+
+A naked serialization manager cannot write an `EntityUid` on its own, because no standalone serializer is registered for one. Probing without accounting for that reports every field that eventually touches an entity reference as unserializable: transform parents, container graphs, action entity lists, deed references. All of those round-trip perfectly well through the map serializer, so a naive probe produces a flood of false positives and the layer would capture or strip half the ship.
+
+The probe therefore runs with a context that mirrors the map serializer's one extra capability, writing entity references, and nothing else about it: no logging, no uid-map side effects. What survives that probe is a genuine gap rather than an artifact of probing wrong.
+
+Results are cached by type, since serializability is structural. Successes are only cached when proven against a non-empty value, because an empty collection writes fine even when its element type cannot, and caching that success would poison every later probe of the same type.
+
+## The capture manifest, and why it is small
+
+Everything that fails the probe is stripped by default. A short reviewed manifest of types is captured instead.
+
+| Captured type | Why it is worth keeping |
+|---|---|
+| `VendingMachineInventoryEntry` | player-modified stock; the direct fix for machines reverting to prototype defaults |
+| `MarketData` | player-modified market state |
+| `LatheRecipeBatch` | queued production a player set up |
+
+That manifest is the only fork-specific knob in the whole layer, and it is the piece Triad owns and will extend. Everything else adapts to whatever content exists.
+
+The direction of the default is the important part, and it inverts the current system. Today an allow-list decides which **entities** survive, defaulting to deletion, which means every new loose item type in the game is a latent data-loss bug until someone marks it. Here the allow-list decides which unserializable **state fields** are worth preserving, defaulting to strip, and everything the serializer can write is kept with no list involved. The list shrinks from "every item type worth keeping in the game" to "the few unserializable types worth keeping", and the failure mode of forgetting an entry shrinks with it: a forgotten entry loses a field that regenerates, instead of deleting a player's belongings.
+
+> **Important:** stripping is not free of consequence, it is just a smaller consequence. A stripped field comes back at its default. The manifest is what separates "regenerates harmlessly" from "the player will notice", and reviewing it is a content decision, not a mechanical one.
+
+## Two shapes of sidecar
+
+Both shapes ride on the entity itself, which is what makes them work: the serializer preserves a component alongside its own entity, so no separate identity correlation is needed. On load, each entity already carries its own state. In both shapes the component's presence is the marker, and it is consumed once and removed, so no lifestage guard is needed.
+
+**Clearing sidecars** carry state the serializer would choke on, so the live field must be cleared before serialization. The generic one keys its dictionary by component type and field name and stores each value as base64 of YAML, sidestepping the escaping problem of YAML nested inside YAML.
+
+**Copying sidecars** carry state the serializer merely ignores, so the live field is left alone. Damage is copied at store and applied by an explicit pass after the grid has fully materialized. Pipe gas is distributed across pipe entities by node volume at store, and applied on the first node-group rebuild each owner sees after load.
+
+The distinction matters for the abort path. Because clearing sidecars mutate live components, a store that fails after that point would leave a ship on the map with its fields blanked. The layer therefore returns an in-memory snapshot holding the originals of both the captured and the stripped buckets, and the abort path puts them straight back with no serialization round trip involved.
+
+## Decisions
+
+**Locked.**
+
+| Decision | Why |
+|---|---|
+| Probe for serializability rather than maintain a list of known-bad fields | A list goes stale on every content change; a probe cannot |
+| The probe runs with an entity-reference context | Without it the probe reports a large majority of false gaps and the layer would capture half the ship |
+| Default is strip, capture is the exception | A wrong strip loses a regenerating field; a wrong keep persists garbage |
+| Sidecars ride the entity, not a side table | Removes identity correlation entirely, which is the part that usually breaks |
+| The abort snapshot is held in memory, not re-read from a blob | The failure being guarded against is exactly a serialization failure |
+| The reserved type key in the generic sidecar is renamed before anything is stored | It is written into persisted data; renaming after ships exist breaks restore for all of them |
+
+**Open.**
+
+| Decision | What it blocks |
+|---|---|
+| What Triad adds to the capture manifest beyond the three inherited entries | Unknown until the serializability audit runs against this fork's content |
+| Whether a stripped field should be reported anywhere | Today a strip is silent, which is how the current system's losses stayed invisible for so long |
+
+## Rejected
+
+**Editing content so everything serializes.** Rejected on principle and on scale. It would mean touching component definitions across the entire content tree, including inherited upstream ones, to satisfy a persistence tool. The tool adapts to the content, not the reverse, which is also what makes the layer portable rather than a Triad-only patch.
+
+**A hand-maintained list of known-unserializable fields.** This is the mechanism the current system already uses in both of its layers, and the measurement that kills it is on that system: the keep-marker is carried by 544 prototypes and the contraband marker by 469, every entry hand-applied, with a missing entry producing silent deletion rather than an error. A list that must be complete over a content tree that keeps growing is never complete.
+
+**Capturing everything the probe rejects.** Rejected because most of what fails the probe is round-scoped or derived state that regenerates correctly on its own, and persisting it would carry stale derived values across a round boundary. Some of it is not even meaningfully persistable: a type handle, a boxed object, a delegate, a native handle. Those return nothing from the capture attempt and are stripped rather than persisted as garbage.
+
+## Verification status
+
+**Measured, on this repo, 2026-08-19 against `feat/triad-drydock-system` @ `3c19023442`.** The 544 and 469 marker carriage counts on the current system, with inheritance folded in.
+
+**Read from the reference implementation, not yet present in this repo.** The probe strategy, the entity-reference context and its rationale, the caching rule, the three-entry capture manifest, and both sidecar shapes were read from the implementation this design is taken from. None of it exists on a branch of this fork yet, so these claims carry no ref into this repository until the port lands. Re-stamp against a real commit at that point.
+
+**Reasoned, not measured.** That the three inherited capture entries are the right starting manifest for this fork. Our content is not the content that manifest was reviewed against, and the reference implementation ships a serializability audit test precisely because the answer is expected to differ per fork. Running that audit against Triad content is the first real task of the port, and its output is what turns this section into a measurement.
+
+**Open, not yet examined.** The cost of the probe walk on a large grid, and whether the per-type cache makes it negligible after the first few entities.
+
+## Open questions
+
+1. What does this fork's serializability audit actually find, and how much does the capture manifest grow as a result?
+2. Should a stripped field be reported somewhere, at least once per type per store, so that silent loss stays visible?
+3. Does the probe walk cost anything measurable on a large grid once the per-type cache is warm?
+4. What happens to captured state when the component or field it was keyed to is renamed between store and retrieve?
+
+## Upstream surface
+
+The capture manifest names types this fork does not own, including a Frontier market type and engine-adjacent vending and lathe types. A rename or a field change upstream lands here as a compile error rather than as silent data loss, which is the right failure direction, but it does mean this file is on the list to check after any upstream merge that touches vending, market, or lathe code.
+
+The layer itself touches no content and adds no component to any prototype, so it carries no merge surface of its own beyond its own files.
+
+## Related pages
+
+- [Drydock System Design](Drydock-System-Design), the hub
+- [Ship Save Retirement Design](Ship-Save-Retirement-Design), the order the current system comes out in
+- [Ship Save System Filtering](Ship-Save-System-Filtering), the mechanism this replaces

@@ -40,6 +40,9 @@ Pages are grouped by kind, and each one opens with a status line saying how far 
 - [NPC Agent Behaviors Design](NPC-Agent-Behaviors-Design) - the individual behavior roster for ranged, melee, and creatures, sorted by what each one costs to build
 - [NPC Perception Design](NPC-Perception-Design) - how an NPC comes to know something: senses, stimulus records, awareness states, and the tiers' only source of world state
 - [NPC Mob Body Design](NPC-Mob-Body-Design) - what happens to inherited steering and pathfinding: the obstacle layer, the search algorithm, and where the real cost is
+- [Drydock System Design](Drydock-System-Design) - the replacement for ship saving: server-side storage, revisioned blobs, and the gates a store must pass
+- [Drydock State Fidelity Design](Drydock-State-Fidelity-Design) - how state the engine serializer cannot write survives a store and retrieve, and why the allow-list shrinks
+- [Ship Save Retirement Design](Ship-Save-Retirement-Design) - the order ship saving and tamper protection come out in, and what was deliberately left in place
 
 ## Backlog
 
