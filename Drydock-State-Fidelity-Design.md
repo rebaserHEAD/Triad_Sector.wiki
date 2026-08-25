@@ -28,7 +28,9 @@ A naked serialization manager cannot write an `EntityUid` on its own, because no
 
 The probe therefore runs with a context that mirrors the map serializer's one extra capability, writing entity references, and nothing else about it: no logging, no uid-map side effects. What survives that probe is a genuine gap rather than an artifact of probing wrong.
 
-Results are cached by type, since serializability is structural. Successes are only cached when proven against a non-empty value, because an empty collection writes fine even when its element type cannot, and caching that success would poison every later probe of the same type.
+The probe's verdict is deliberately narrow: only the specific "no data definition found" failure marks a type unserializable. Any **other** write failure is treated as serializable and left for the real serializer, where it surfaces as a refused store rather than a strip. So the fidelity layer handles exactly one failure class, the type with no serializer anywhere, and everything stranger fails loudly at serialize time instead of being silently dropped. That is the right direction for both.
+
+Results are cached by type, since serializability is structural. Successes are only cached when proven against a non-empty value, because an empty collection writes fine even when its element type cannot, and caching that success would poison every later probe of the same type. Two scoping details worth knowing: fields carrying a custom type serializer are skipped entirely, on the assumption the custom serializer handles them, and a type counts as capturable when it, an element of it, or any generic argument anywhere inside it is on the manifest, so a dictionary of vending entries is captured because its value type is.
 
 ## The capture manifest, and why it is small
 
@@ -59,6 +61,24 @@ Both shapes ride on the entity itself, which is what makes them work: the serial
 **Copying sidecars** carry state the serializer merely ignores, so the live field is left alone. Damage is copied at store and applied by an explicit pass after the grid has fully materialized. Pipe gas is distributed across pipe entities by node volume at store, and applied on the first node-group rebuild each owner sees after load.
 
 The distinction matters for the abort path. Because clearing sidecars mutate live components, a store that fails after that point would leave a ship on the map with its fields blanked. The layer therefore returns an in-memory snapshot holding the originals of both the captured and the stripped buckets, and the abort path puts them straight back with no serialization round trip involved.
+
+## Restore triggers are not uniform, and that settles the module question
+
+The three carriers pair a store half with a restore half, but their restore halves run on three different triggers, which is the fact that killed a clean shared interface.
+
+| Carrier | Store half | Restore trigger |
+|---|---|---|
+| Captured fields | probe walk, clear, sidecar | explicit pass, first in the rehydration block |
+| Damage | copy into sidecar | explicit pass, **after** the grid fully materializes, so destructible thresholds evaluate against final state |
+| Pipe gas | distribute by pipe volume into sidecars | event-driven, on the first node-group rebuild the owner sees after load |
+
+An interface saying `Extract` and `Restore` models what each carrier does and not when it runs, and when is exactly where they differ, for stated physical reasons. The resolution: **the phases are the module boundary, not the carriers.** Carriers stay as explicitly named steps in the store's reversible block and the retrieve's rehydration block, each with a required round-trip test, and the completeness oracle is the test list rather than a type system. A shared interface gets revisited only if the carrier count grows past what a person can hold in view, which three is not.
+
+## The rename landmine
+
+Captured state is keyed by strings of the form component name, separator, field name, and the restore matches those by name at retrieve. **On a miss it silently skips.** Rename a component or a field between store and retrieve and that entity's captured state is dropped with no log, no refusal, and no count. If the field survives but its type changes, the restore can throw instead, which scraps the grid and fails the retrieve loudly.
+
+> **Important:** this is a drift class the prototype fingerprint does not cover. The fingerprint hashes prototype ids; these keys are C# component and field names, which move on refactors that touch no prototype at all. Two port-time fixes, both cheap: log and count every skipped key so silent loss becomes visible loss, and fold a hash of the captured-state key set into the drift metadata so the refusal policy on [Drydock Durability Design](Drydock-Durability-Design) can see this class too. Until then, every upstream merge that renames a vending, market or lathe type is a silent eraser for stored ships.
 
 ## Decisions
 

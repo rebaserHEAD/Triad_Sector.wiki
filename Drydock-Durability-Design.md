@@ -32,6 +32,10 @@ The scratch map used by the validation diff never map-initializes and never tick
 
 Three gaps. None is a design flaw; each is a half that was designed and left unbuilt, which is a far better position than one nobody considered.
 
+### There are two drift classes, and the fingerprint only sees one
+
+Prototype drift is what the stored fingerprint describes: the set of prototype ids a blob references, against the content that exists at retrieve. The second class is **captured-state drift**: the sidecar state the fidelity layer carries is keyed by C# component and field names, matched by string at restore, and silently skipped on a miss. A refactor that renames a component touches no prototype, moves the fingerprint not at all, and erases that state from every stored ship that carries it. Details and the port-time fixes are on [Drydock State Fidelity Design](Drydock-State-Fidelity-Design); the policy consequence here is that the drift verdict must eventually take both classes as input, not just the prototype set.
+
 ### Drift is detected and never acted on
 
 Every stored ship carries two columns describing the world it was written in: a fingerprint hashing the sorted set of prototype ids the blob references, and the map format version. The code that computes them calls the fingerprint "the drift key, a changed set means re-bake territory."
@@ -176,6 +180,20 @@ The manifest is **already computed and discarded**: the validation backstop tall
 That tally is **one level deep**. It walks the grid's direct children only, so a locker's contents, a bag's contents and anything inside a machine are invisible to it, which is exactly where lost-item claims live. The manifest needs a recursive walk to answer the question an administrator will actually ask. Same shape, deeper walk, still far cheaper than another blob.
 
 **Blob size is unmeasured and should not be guessed.** The index row already records a size in bytes, and a roster sweep test stores every vessel prototype in turn, so instrumenting that run yields the real distribution across actual ships before any number is fixed.
+
+### What the manifest records, first version
+
+The full read of the fidelity layer settles what a manifest can record for almost nothing, because every ingredient is already in hand at store time on the store's own thread.
+
+| Field | Source, already computed at store |
+|---|---|
+| prototype id | entity metadata, during the recursive walk the fidelity layer already performs |
+| container parent | the transform tree the same walk descends |
+| damage total | the damage sidecar injection reads the full damage dictionary per entity |
+| captured-state keys | the sidecar keys the fidelity capture just wrote |
+| stack count | the one round-trip invariant the tests care about that none of the above covers |
+
+That answers **added** and **removed** exactly, per container, which is where lost-item claims live. It answers **changed** for the two kinds of change players actually dispute, damage and machine contents, without attempting a general field diff, which would be a second serializer and is the road this design explicitly refused. A transfer event row in the same series carries the ownership boundary, per the decision on [Drydock System Design](Drydock-System-Design).
 
 ## Verification status
 

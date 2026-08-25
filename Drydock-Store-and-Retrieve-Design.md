@@ -69,6 +69,18 @@ flowchart TD
 
 That station re-book is the subtle one. Restoring the membership component does not restore the station's own grid set, because cutting the component fired a shutdown handler that removed the entry. The component comes back; the set entry has to be re-added explicitly. A restore that looks complete and is not is exactly the class of bug this system cannot afford.
 
+> **Important:** there is an unprotected window in the store as written, and the port must close it. The `try` whose `finally` performs the unwind begins **after** the irreversible preparation steps, but the fidelity capture that clears live fields runs **before** them. A throw inside AI sanitization, the undock, or the FTL strip therefore escapes with no restore run at all: the ship stays alive with vending stock cleared, sidecars riding, the strip list cut and station membership torn down. Those steps are simple and unlikely to throw, which is presumably why it was left, but the undock touches joints and physics and can throw in principle. The fix is cheap: open the `try` immediately after the fidelity capture, so the unwind covers everything from the first cleared field onward. The unwind is already safe to run after a partial undock, since it only restores what was snapshotted.
+
+## Concurrency: the double-submit is closed at the pipeline gate
+
+Both console handlers are fire-and-forget async handlers with no guard of their own, and they do not need one for correctness. The pipeline reserves the ship id **synchronously, in the same block as the gate check, strictly before its first await**, on both directions; the retrieve side marks the reservation with a sentinel that the gate checks before anything else. Two racing calls, a double-click or two sessions, cannot both pass, because the second finds the first's reservation before either has yielded. The source marks this as a red-team fix, and the sentinel-before-liveness-check ordering in the gate is deliberate: a sentinel entry must refuse on its own, since the liveness check would misread it as stale.
+
+What the console tier's lack of a guard does cost is cosmetic, duplicate popups and refreshes, never a duplicate ship.
+
+## The round boundary
+
+A round restart mid-store resolves correctly by accident of ordering, and the ordering is worth preserving on purpose. If the restart lands during the commit await, the write still completes, the grid is deleted by round cleanup rather than by Dispose, and the post-commit steps degrade to no-ops against a dead grid: the ship is stored. If the restart lands before commit, nothing was written, and the player has whatever their last store holds, which is the same outcome as any round ending with an unstored ship. The registry is wiped wholesale at round restart, which is correct because it is round-scoped by definition.
+
 ## The retrieve path
 
 | Phase | Does | Notes |
@@ -76,13 +88,15 @@ That station re-book is the subtle one. Restoring the membership component does 
 | Admit | station validity, registry gate, ownership, one-ship-per-card | all before any await |
 | Claim | reserves the id with a sentinel, synchronously | gate and claim must not be separated by an await |
 | Fetch | index row, then walks revisions newest to oldest | the durability ladder, see the durability page |
-| Materialize | loads the blob onto a staging map | |
-| Restore | captured state, then damage; pipe gas on the first node-group rebuild | order matters: general state before the typed sidecars |
-| Scrub | clears stale FTL and in-progress markers | for blobs written before those store-side strips existed |
-| Revive | charged machines, HTN brains, repair baseline | see below |
-| Rebind | deed first, then station and shuttle record, console locks, ownership timestamp | the deed is what the rest keys off |
-| Present | places the ship at the requesting station | last, so an earlier failure never strands a grid |
+| Materialize | loads the blob onto the shared staging map; re-checks the dock target | a blob with no shuttle component is scrapped and the ladder continues |
+| Restore | captured fields, scrubs, charged machines, NPC wake, damage, repair baseline | one synchronous block; see the ordering note below |
+| Rebind | deed first, then console locks, ownership, station recreate, shuttle record | the deed is what the rest keys off |
+| Present | FTL-docks at the requesting station | **cannot fail the retrieve**: no docking config falls back to proximity placement with a log line |
 | Confirm | replaces the sentinel with the real grid id | success only; failures release instead |
+
+The Restore and Revive groupings from earlier drafts are conceptual, not sequential. The verified execution order interleaves them: fidelity restore, scrubs, gravity re-fire, NPC wake, **then** damage, then the repair baseline. That is safe because the whole block is synchronous, so nothing observes intermediate state, and two orderings inside it are genuinely load-bearing: damage is applied only after the grid has fully materialized, so destructible thresholds evaluate against final state rather than tripping mid-settle, and the deed is rebound before the locks that key off it.
+
+**A throw during Restore or Rebind scraps the grid and fails the whole retrieve loudly, without falling back to an older revision.** The ladder only steps on fetch-side faults: a missing blob, a failed decompress, a checksum mismatch, a loadless blob. Once rehydration has begun, a failure propagates, because retrying an older revision after half-applying a newer one is how you get a chimera. The record survives; the player retries.
 
 **Revive has no store-side partner, and that is the honest shape.** A loaded grid never re-fires map initialization, so everything gated on it has to be re-run by hand on arrival: NPC brains wake (and their stale targets are cleared), charged machines like gravity generators get their activation re-fired because their fields come back already full so the charge loop sees no edge, and the repair baseline is regenerated because it hangs off ship purchase, which a retrieve is not.
 
@@ -139,7 +153,7 @@ Two checks came back clean. The engine it was written against is itself a fork, 
 
 **Not verified.** Whether either sequence survives contact with this fork's content unchanged. Monolith-derived content this fork carries and the reference implementation does not is the obvious risk, and ship combat damage is the first thing to check, since damage already needs a typed sidecar to survive at all.
 
-**Still unread at the time of writing.** The bodies of the fidelity system and the reflective capture, beyond roughly a quarter of each. The retrieve phase list is inferred from its structure, comments and tests rather than from reading every line.
+**Read in full, 2026-08-19.** The fidelity system, the reflective capture, and the retrieve path have now been read line by line, closing the earlier "still unread" caveat. The retrieve table above is verified execution order, not inference. The remaining unread surface is the occupant-eject and station-AI partial classes beyond their structure, and the console tier's client control.
 
 ## Open questions
 
