@@ -50,13 +50,13 @@ That manifest is the only fork-specific knob in the whole layer, and it is the p
 
 The serializability audit ran against this fork's content at engine 287 on 2026-08-25 (`Content.IntegrationTests/Tests/_Triad/Drydock/DrydockSerializabilityAuditTest.cs`): 65 static candidate leaves, **16 empirically confirmed unserializable** by the live serialization manager. Most are round-scoped or off-ship state that strips harmlessly: `EntityCoordinates` and `MapCoordinates` fields (FTL targets, NPC stuck positions, spawn rules), console UI filters, active instrument playback, spreader queues, an admin-smite table, mob-scoped alert and consent state, sector-level records that never sit on a ship grid.
 
-Three findings carry a decision:
+Three findings carried a decision when first written; all three were resolved 2026-08-25 by reading the mechanisms:
 
-| Type | Field | Why it matters |
+| Type | Field | Verdict |
 |---|---|---|
-| `ContrabandPermitConsoleEntry` | `ContrabandPermitConsoleComponent.Entries` | the one **Triad-owned** entry, aboard any ship carrying a permit console. Capture or strip is a content decision to make before the manifest is fixed |
-| `StationRecordKey` | `AccessReaderComponent.AccessKeys` | access readers are on every door and locker aboard. The key references a station record that does not survive the round anyway, so strip is probably correct, but it needs saying out loud |
-| `NewsArticle` | `StationNewsComponent.Articles` | station-level in Wizden terms, but ships are stations in this fork family; whether a stored ship's entity tree ever carries it needs the roster sweep to answer |
+| `ContrabandPermitConsoleEntry` | `ContrabandPermitConsoleComponent.Entries` | **Strip.** The field is a wholesale projection of the sector-level permit registry, rewritten by `UpdatePermitConsoles` from the sector service entity, and each entry carries round-scoped `NetEntity` references. The registry lives off-grid and never rides a blob; the console repopulates from it on the next permit update. Persisting the projection would carry dead entity references and a stale roster for nothing |
+| `StationRecordKey` | `AccessReaderComponent.AccessKeys` | **Strip, with one edge named.** Only two files touch the field and nothing in game writes it, so it is empty on ships in practice, and the key embeds a station entity id that is dead across rounds regardless, so capture could not save it either. The edge: a reader whose *only* rule was a personal key fails **open** after the strip, since an access reader with no rules admits everyone. The roster sweep will say whether any ship actually carries a populated key |
+| `NewsArticle` | `StationNewsComponent.Articles` | **Not ship-relevant.** The component is carried by exactly one prototype, the abstract station entity, which lives off-grid and is never part of a ship blob. The ships-are-stations worry does not apply because the station *entity* is not the grid |
 
 Notably absent: ship-combat damage state, the standing first suspect, appears nowhere, because damage is the *deliberately-not-written* class rather than the no-serializer class, and the typed damage sidecar already handles it. The audit answers exactly one of the three gap classes on this page, which is the class the manifest governs.
 
@@ -136,7 +136,7 @@ Captured state is keyed by strings of the form component name, separator, field 
 
 ## Open questions
 
-1. Answered 2026-08-25 by running the ported audit: 16 confirmed unserializable leaf types, and the manifest **shrinks** rather than grows, since vending entries serialize natively at 287. The remaining decisions are the three flagged in the audit findings above, `ContrabandPermitConsoleEntry` first among them.
+1. Answered 2026-08-25 by running the ported audit: 16 confirmed unserializable leaf types, and the manifest **shrinks** rather than grows, since vending entries serialize natively at 287. The three flagged findings were then resolved same-day by reading their mechanisms (see the verdict table above): all strip, so the capture manifest for this fork is currently `MarketData` and `LatheRecipeBatch`, full stop, pending only the roster sweep's empirical cross-check.
 2. Should a stripped field be reported somewhere, at least once per type per store, so that silent loss stays visible?
 3. Does the probe walk cost anything measurable on a large grid once the per-type cache is warm?
 
