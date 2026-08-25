@@ -1,5 +1,5 @@
 **Status:** published
-**Verified:** 2026-08-19 against `feat/triad-drydock-system` @ `3c19023442`
+**Verified:** 2026-08-25 against `feat/triad-drydock-system`; per-claim stamps in Verification status
 **Scope:** how state that the engine grid serializer cannot write is preserved across a drydock store and retrieve. The storage model, the console surface, and the retirement sequence are on their own pages. General engine serialization behaviour is out of scope except where it explains a gap.
 
 The engine grid serializer is correct about a ship's structure, which prototypes exist and where they sit, and it silently loses a specific class of state on the way through. This page is the design for the layer that closes that gap, and for why the gap is closed by adapting to content rather than by editing content.
@@ -30,6 +30,8 @@ The probe therefore runs with a context that mirrors the map serializer's one ex
 
 The probe's verdict is deliberately narrow: only the specific "no data definition found" failure marks a type unserializable. Any **other** write failure is treated as serializable and left for the real serializer, where it surfaces as a refused store rather than a strip. So the fidelity layer handles exactly one failure class, the type with no serializer anywhere, and everything stranger fails loudly at serialize time instead of being silently dropped. That is the right direction for both.
 
+> **Important:** at engine 287 that failure comes out of **two doors**, and matching only one silently reports everything serializable. The generated data-definition path throws `InvalidOperationException` "No data definition found"; a type with no serializer and no data definition lands in `WriteNoSerializer` and throws `ArgumentException` "No type serializer or data definition found". The audit test hit this on its first run, reporting zero gaps against a known-nonzero control, and the ported probe must match both wordings or it will strip nothing and every genuinely unserializable field will surface as a refused store instead. This is the first live instance of the serializer-drift class the durability page names as the system's biggest long-term risk, and it hit the tooling before it could hit a blob.
+
 Results are cached by type, since serializability is structural. Successes are only cached when proven against a non-empty value, because an empty collection writes fine even when its element type cannot, and caching that success would poison every later probe of the same type. Two scoping details worth knowing: fields carrying a custom type serializer are skipped entirely, on the assumption the custom serializer handles them, and a type counts as capturable when it, an element of it, or any generic argument anywhere inside it is on the manifest, so a dictionary of vending entries is captured because its value type is.
 
 ## The capture manifest, and why it is small
@@ -38,11 +40,25 @@ Everything that fails the probe is stripped by default. A short reviewed manifes
 
 | Captured type | Why it is worth keeping |
 |---|---|
-| `VendingMachineInventoryEntry` | player-modified stock; the direct fix for machines reverting to prototype defaults |
-| `MarketData` | player-modified market state |
-| `LatheRecipeBatch` | queued production a player set up |
+| `VendingMachineInventoryEntry` | player-modified stock; the direct fix for machines reverting to prototype defaults. **Dropped on this fork**: it now carries `[DataDefinition]` upstream, so it serializes natively at 287 and needs no capture, confirmed by the audit below |
+| `MarketData` | player-modified market state. Confirmed still unserializable on this fork |
+| `LatheRecipeBatch` | queued production a player set up. Confirmed still unserializable on this fork |
 
 That manifest is the only fork-specific knob in the whole layer, and it is the piece Triad owns and will extend. Everything else adapts to whatever content exists.
+
+### What the audit actually found on this fork
+
+The serializability audit ran against this fork's content at engine 287 on 2026-08-25 (`Content.IntegrationTests/Tests/_Triad/Drydock/DrydockSerializabilityAuditTest.cs`): 65 static candidate leaves, **16 empirically confirmed unserializable** by the live serialization manager. Most are round-scoped or off-ship state that strips harmlessly: `EntityCoordinates` and `MapCoordinates` fields (FTL targets, NPC stuck positions, spawn rules), console UI filters, active instrument playback, spreader queues, an admin-smite table, mob-scoped alert and consent state, sector-level records that never sit on a ship grid.
+
+Three findings carry a decision:
+
+| Type | Field | Why it matters |
+|---|---|---|
+| `ContrabandPermitConsoleEntry` | `ContrabandPermitConsoleComponent.Entries` | the one **Triad-owned** entry, aboard any ship carrying a permit console. Capture or strip is a content decision to make before the manifest is fixed |
+| `StationRecordKey` | `AccessReaderComponent.AccessKeys` | access readers are on every door and locker aboard. The key references a station record that does not survive the round anyway, so strip is probably correct, but it needs saying out loud |
+| `NewsArticle` | `StationNewsComponent.Articles` | station-level in Wizden terms, but ships are stations in this fork family; whether a stored ship's entity tree ever carries it needs the roster sweep to answer |
+
+Notably absent: ship-combat damage state, the standing first suspect, appears nowhere, because damage is the *deliberately-not-written* class rather than the no-serializer class, and the typed damage sidecar already handles it. The audit answers exactly one of the three gap classes on this page, which is the class the manifest governs.
 
 Alongside the probe there is a separate, explicit strip list of whole components cut before serialization. It holds **two entries**: the repair baseline, which is derived state regenerated on arrival, and station membership, which would otherwise reload as an invalid reference. Both are restored on abort.
 
@@ -114,13 +130,13 @@ Captured state is keyed by strings of the form component name, separator, field 
 
 **Read from the reference implementation, not yet present in this repo.** The probe strategy, the entity-reference context and its rationale, the caching rule, the three-entry capture manifest, and both sidecar shapes were read from the implementation this design is taken from. None of it exists on a branch of this fork yet, so these claims carry no ref into this repository until the port lands. Re-stamp against a real commit at that point.
 
-**Reasoned, not measured.** That the three inherited capture entries are the right starting manifest for this fork. Our content is not the content that manifest was reviewed against, and the reference implementation ships a serializability audit test precisely because the answer is expected to differ per fork. Running that audit against Triad content is the first real task of the port, and its output is what turns this section into a measurement.
+**Measured, on this fork, 2026-08-25 against `feat/triad-drydock-system` with the audit test landed.** The audit ran against this fork's full component registry at engine 287: 65 static candidates, 16 empirically confirmed unserializable leaf types, enumerated in the audit findings section above. The manifest prediction inverted in one place: vending entries gained `[DataDefinition]` upstream and no longer need capture, while `MarketData` and `LatheRecipeBatch` were confirmed. The two-door exception drift in the engine's write dispatch was found by this run's failed control (zero confirmed against a known-nonzero expectation) and is recorded in the probe section.
 
 **Open, not yet examined.** The cost of the probe walk on a large grid, and whether the per-type cache makes it negligible after the first few entities.
 
 ## Open questions
 
-1. What does this fork's serializability audit actually find, and how much does the capture manifest grow as a result?
+1. Answered 2026-08-25 by running the ported audit: 16 confirmed unserializable leaf types, and the manifest **shrinks** rather than grows, since vending entries serialize natively at 287. The remaining decisions are the three flagged in the audit findings above, `ContrabandPermitConsoleEntry` first among them.
 2. Should a stripped field be reported somewhere, at least once per type per store, so that silent loss stays visible?
 3. Does the probe walk cost anything measurable on a large grid once the per-type cache is warm?
 

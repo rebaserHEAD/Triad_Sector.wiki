@@ -151,6 +151,8 @@ Two checks came back clean. The engine it was written against is itself a fork, 
 
 **Drift is not hypothetical, and the first ported file hit it.** Ship size classification came across with an integration test that reached for a map manager property on the server test instance and for map and grid creation on the map manager itself. None of the three exist at `287.0.0`; both creation calls now live on the shared map system. Two lines on a 67-line port, but it was the first file out of the gate. Budget for it per file.
 
+**The second ported file hit it too, and silently.** The serializability audit test compiled clean at `287.0.0` and ran green while reporting zero gaps against a known-nonzero control, because the engine's write dispatch now throws the no-coverage failure through two doors and the test matched only one. The behavioural half of drift does not show up as a compile error, which is why every ported oracle needs a control it must trip. Details on [Drydock State Fidelity Design](Drydock-State-Fidelity-Design); the ported probe inherits the same fix.
+
 ## Verification status
 
 **Measured, on this fork, 2026-08-19 against `feat/triad-drydock-system` @ `0ce709055a`.** The dependency inventory, each entry resolved by symbol search. The presence of both engine serialization entry points and their overload shapes. The engine pin difference and the content of the three custom engine commits. The absence of any caller for the stored-ship delete path.
