@@ -6,7 +6,7 @@ The drydock replaces ship saving outright. A player stores a deeded ship at a co
 
 > **Read this page for direction.** [Ship Save System](Ship-Save-System) describes the system that runs today, and continues to describe it until the retirement completes.
 
-This page is the hub for the design. [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design) walks both paths in the order the code runs them, and carries the dependency inventory and the engine drift assessment. [Drydock State Fidelity Design](Drydock-State-Fidelity-Design) covers how state the engine serializer cannot write is preserved anyway. [Ship Save Retirement Design](Ship-Save-Retirement-Design) covers the order the old system comes out in.
+This page is the hub for the design. [Drydock Durability Design](Drydock-Durability-Design) states what a stored ship is guaranteed and where that guarantee currently stops, and is the page to read first if you care whether this is safe to promise players. [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design) walks both paths in the order the code runs them, and carries the dependency inventory and the engine drift assessment. [Drydock State Fidelity Design](Drydock-State-Fidelity-Design) covers how state the engine serializer cannot write is preserved anyway. [Ship Save Retirement Design](Ship-Save-Retirement-Design) covers the order the old system comes out in.
 
 ## The whole idea
 
@@ -74,15 +74,17 @@ A store either succeeds or refuses with a reason, and a refusal leaves the live 
 | The system lands under `_Triad` as new work | It is our own previously unpublished code, not a port of somebody else's content, so the keep-origin-namespace convention does not apply |
 | The reserved sidecar type key is renamed before anything is stored | The key is written into stored data; changing it after ships exist in the database breaks restore for every one of them. It is free to change now and expensive later |
 | Tamper protection retires with the old system | Its threat model is a client-held file, which stops existing |
+| Old revisions are pruned keep-last-N, in the same transaction as the write | Settled by the implementation: unbounded growth was never the design, and a torn prune could delete the old blob without landing the new one. Only the depth is open |
+| The console tier serves a stored-ship list, filtered to hide ships already live this round | Settled by the implementation. What that list *shows* per ship is still a UI decision |
 
 **Open.**
 
 | Decision | What it blocks |
 |---|---|
 | Whether ships saved under the current system must survive the cutover | Decides whether the import bridge is a real feature or a throwaway script, and whether the tamper key store outlives the switch. See [Ship Save Retirement Design](Ship-Save-Retirement-Design) |
-| Console and UI surface for browsing stored ships | Not yet designed. The stored-ship list, revision visibility, and what a player is shown on a refusal are all open |
-| Whether a player may hold more than one stored ship, and any cap | The schema permits many rows per owner; no policy has been decided |
-| Retention: whether old revisions are pruned, and on what rule | The schema grows without bound as written |
+| What happens on detected content drift | The largest open question for a system meant to last. See [Drydock Durability Design](Drydock-Durability-Design) |
+| Who may delete a stored ship | The delete exists in the database layer with no caller; there is currently no admin surface at all |
+| Retention depth, and whether a proven-good revision is exempt from pruning | Pruning itself is settled, the depth is not |
 
 ## Rejected
 
@@ -124,6 +126,7 @@ The drydock touches three things this fork does not own, and each will fight a f
 
 ## Related pages
 
+- [Drydock Durability Design](Drydock-Durability-Design), what a stored ship is guaranteed, how failures behave, and the gaps to close before release
 - [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design), both paths in order, plus the port's dependency and engine drift surface
 - [Drydock State Fidelity Design](Drydock-State-Fidelity-Design), the layer that preserves what the serializer drops
 - [Ship Save Retirement Design](Ship-Save-Retirement-Design), the order the current system comes out in

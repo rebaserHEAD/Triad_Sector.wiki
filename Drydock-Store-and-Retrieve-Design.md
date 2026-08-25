@@ -1,148 +1,160 @@
 **Status:** published
-**Verified:** 2026-08-19 against `feat/triad-drydock-system` @ `3c19023442` for this fork's side; the sequences themselves are read from the reference implementation, see Verification status
-**Scope:** the ordered store and retrieve paths, every gate, and the abort behaviour of each. The storage schema is on [Drydock System Design](Drydock-System-Design) and the fidelity mechanism is on [Drydock State Fidelity Design](Drydock-State-Fidelity-Design). The console and player-facing surface is not designed yet and is out of scope.
+**Verified:** 2026-08-19 against `feat/triad-drydock-system` @ `0ce709055a` for this fork's side; the sequences are read from the reference implementation, see Verification status
+**Scope:** the ordered store and retrieve paths, the two tiers they run across, and the rules that fix their order. Failure behaviour and the guarantees a stored ship gets are on [Drydock Durability Design](Drydock-Durability-Design). The storage schema is on [Drydock System Design](Drydock-System-Design) and the capture mechanism on [Drydock State Fidelity Design](Drydock-State-Fidelity-Design).
 
-Both directions are long ordered sequences where the order is the design. This page walks each one in the order the code runs it, and calls out the steps whose placement is load-bearing rather than incidental.
+Both directions are long ordered sequences where the order is the design, not an accident of how it was written. This page names the phases, the rules that fix their order, and the one boundary a contributor most needs to know about before adding a step.
 
 > **Read this page for direction.** [Ship Save System Pipeline](Ship-Save-System-Pipeline) is the equivalent walk for the system that runs today.
 
-## Why the order matters more than the steps
+## Two tiers
 
-Three constraints fix most of the sequence, and every one of them was learned by something going wrong.
+The work splits across two layers with different jobs, and conflating them is most of why the sequence reads as undifferentiated.
 
-**Gates that do not mutate come before gates that do.** A refused store must leave the ship exactly as it found it. Checking for hazards before moving occupants means a hazard refusal never relocates anybody.
+The **console tier** answers "may this person do this, to this ship, right now": the operator has a live session, a card is in the slot, the ship's stamped account matches, and for retrieve, that the card is not already carrying a deed. It also owns the stored-ship list, the mapping from a refusal to something a player can read, and minting or removing the card deed.
 
-**Anything that mutates live state before serialization needs a matching abort path.** The fidelity capture clears live fields, the strip list cuts components, and station membership is torn down. If serialization then fails, all of it has to go back, from an in-memory snapshot rather than from the blob that just failed to write.
+The **pipeline tier** answers "can this ship be moved, and how": the phases below. It knows nothing about cards, consoles or sessions.
 
-**An `await` is a window.** The database write yields the game thread, and the world keeps running underneath it. Anything checked before that await has to be re-checked after it, which is why organics are gated twice.
+Keeping them apart matters because the console tier is where the player-facing work still to come will land, and it should not need to understand serialization to add a button.
+
+## Three kinds of mutation, and the law that orders them
+
+This is the single most important structural fact on this page. Store steps are not interchangeable; they sort by what an abort can undo, and the order follows from that.
+
+| Kind | On abort | Steps |
+|---|---|---|
+| **Atomic gate-mutation** | succeeds fully or moves nothing | occupant eject |
+| **Snapshot-reversible** | fully undone from an in-memory snapshot | pipe gas, damage, vessel prototype, strip list, fidelity capture |
+| **Accepted-irreversible** | never undone, by design | AI core sanitize, undock, transient FTL strip |
+
+> **Important:** every snapshot-reversible step must run **before** every accepted-irreversible one. That is the law. Put a reversible step after the undock and you have widened the abort surface for nothing; put an irreversible one before the sidecars and an aborted store hands back a ship that is quietly different from the one the player had.
+
+The accepted cost is stated plainly in the source: a rare post-serialize abort leaves the ship floating undocked with an emptied AI core. Intact and usable, not identical. That trade is deliberate, because the alternative is making undocking and core deletion reversible, which is far more machinery than the failure is worth.
+
+Occupant eject sits outside both categories on purpose. It classifies before it moves anybody, so a refusal relocates nobody, and it refuses outright when the ship is undocked and there is nowhere to set people down. Once it succeeds the occupants stay off even if a later phase aborts, which is accepted: they are standing on a station, unharmed.
 
 ## The store path
 
 ```mermaid
 flowchart TD
-    A[Hazard gate] --> B[Eject loose occupants]
-    B --> C[Stamp identity on deed]
-    C --> D[Reserve in active registry]
-    D --> E[Inject sidecars: gas, damage]
-    E --> F[Capture vessel prototype]
-    F --> G[Cut strip list]
-    G --> H[Fidelity capture or strip]
-    H --> I[Sanitize station AI cores]
-    I --> J[Undock and scrub FTL]
-    J --> K[Mark store in progress]
-    K --> L[Serialize in memory]
-    L --> M[Validation backstop]
-    M --> N[Checksum, then compress]
-    N --> O[Write revision, recheck organics]
-    O --> P[Despawn grid]
-    L -.failure.-> Z[Restore everything, grid intact]
-    M -.mismatch.-> Z
+    A[Admit: authorization, hazards, organics] --> B[Evict: occupants off]
+    B --> C[Claim: stamp id, reserve]
+    C --> D[Prepare reversible]
+    D --> E[Prepare irreversible]
+    E --> F[Freeze: block insertion]
+    F --> G[Serialize in memory]
+    G --> H[Validate: two-tier diff]
+    H --> I[Seal: checksum then compress]
+    I --> J[Commit: one transaction, recheck organics]
+    J --> K[Dispose: despawn]
+    G -.failure.-> Z[Unwind to end of Prepare reversible]
+    H -.mismatch.-> Z
+    J -.failure.-> Z
 ```
 
-| Step | What it does | Why here |
+| Phase | Does | Notes |
 |---|---|---|
-| Hazard gate | refuses on armed nuke, active countdown, singularity aboard | mutates nothing, so a refusal is free |
-| Occupant eject | moves every living mob off, loose or caged | after the free gate, before anything expensive |
-| Identity stamp | writes the ship id onto the grid-side deed | before serialize, so the id rides inside the blob |
-| Registry reservation | claims the ship id synchronously | at the synchronous gate, before any await opens a race |
-| Gas and damage sidecars | copy live state onto per-entity components | before serialize, so they are inside the document |
-| Vessel prototype capture | reads the vessel id from the grid's station membership | before station membership is torn down |
-| Strip list | cuts derived and transient components, held as deep copies | copies, not references, so the abort path can put them back |
-| Fidelity capture | captures or strips every unserializable populated field | last of the content passes, immediately before serialize |
-| Station AI sanitization | deletes unoccupied AI cores immediately, leaves occupied ones | an occupied core holds a player's mind |
-| Undock and FTL scrub | detaches docks, removes transient FTL state | a stored ship must be self-contained and not mid-jump |
-| In-progress marker | flags the grid | blocks insertion while the synchronous serialize runs |
+| Admit | authorization, then hazard and organics gates | mutates nothing, so a refusal is free. A mind inside AI apparatus refuses the store rather than being evicted |
+| Evict | moves every living mob off, loose or caged | breaks open containers; refuses if undocked |
+| Claim | stamps the ship id on the grid deed, reserves the id | the stamp precedes serialize so the id rides inside the blob |
+| Prepare, reversible | gas and damage sidecars, vessel prototype, strip list, fidelity capture | strip list is held as deep copies so the abort can restore |
+| Prepare, irreversible | empties unoccupied AI cores, undocks, drops transient FTL | cores are deleted immediately, not queued, because serialize runs later in the same tick |
+| Freeze | marks the store in progress | blocks container insertion across the commit await |
 | Serialize | in memory, ignoring external and null-space references | a ship blob must be self-contained |
-| Validation backstop | reloads the fresh blob and diffs it against the live grid | before anything is filed, so a mismatch costs nothing |
-| Checksum then compress | SHA-256 over the uncompressed document, then zstd | the checksum must describe the document, not its packaging |
-| Commit | writes the revision, re-checks organics | the await above yielded; someone may have walked aboard |
+| Validate | reloads onto an inert scratch map and diffs | see [Drydock Durability Design](Drydock-Durability-Design) |
+| Seal | SHA-256 over the uncompressed document, then compress | the checksum describes the document, not its packaging |
+| Commit | index upsert, blob insert and revision GC in one transaction | re-checks organics, because the await yielded |
+| Dispose | despawns the grid | |
 
-Three details on that table are worth stating in full.
+**The abort unwinds only to the end of Prepare-reversible**, in a `finally` keyed on a success flag rather than duplicated at each early return. Its order: drop the in-progress marker, strip gas sidecars, strip damage sidecars, restore stripped components, **re-book the station**, restore the fidelity snapshot.
 
-**The identity stamp goes on before serialization deliberately.** The ship id ends up inside the blob as well as in the index row, so a retrieved ship knows its own identity without the database having to tell it.
-
-**The validation backstop is a two-tier diff.** The cheap tier is a whole-entity drop or duplicate guard by child prototype counts. The deeper tier is a per-entity comparison. Both run before any revision is filed, and either one failing aborts the store with the live grid untouched.
-
-**Station AI cores are deleted immediately rather than queued.** Serialization runs synchronously later in the same tick, so a queued deletion would still be present in the document.
-
-> **Important:** the abort path is not an afterthought here, it is most of the complexity. Restoring the strip list also has to re-book station membership, because cutting the membership component fires a shutdown handler that removes the grid from its station's grid set, and putting the component back is what restores the reference.
+That station re-book is the subtle one. Restoring the membership component does not restore the station's own grid set, because cutting the component fired a shutdown handler that removed the entry. The component comes back; the set entry has to be re-added explicitly. A restore that looks complete and is not is exactly the class of bug this system cannot afford.
 
 ## The retrieve path
 
-| Step | What it does | Why here |
+| Phase | Does | Notes |
 |---|---|---|
-| Station validation | checks the requesting station is real | before the registry gate and before any await |
-| Registry gate | refuses if this ship id is already live in the world | the anti-duplication rule; a sentinel value marks an in-flight reservation |
-| Reservation | claims the id synchronously in the same block as the gate | gate and claim must not be separated by an await |
-| Fetch and verify | pulls the index row and the blob, checks the checksum | distinguishes a storage fault from a serializer fault |
-| Load grid | materializes the blob | a blob with no shuttle component can neither dock nor fly, and is refused |
-| Rehydration | applies captured state, then damage, then the repair baseline | ordered: general state before the typed sidecars that depend on it |
-| Transient scrubs | removes stale FTL and in-progress markers | for blobs written before those store-side strips existed |
-| Charged machine re-fire | re-triggers activation for things like gravity generators | fields come back already full, so the charge loop never sees an edge |
-| NPC re-wake | wakes HTN brains | their wake is gated on map init, which a loaded grid does not re-fire |
-| Identity rebind | deed first, then station and shuttle record | the deed is what the rest keys off |
-| Presentation | places the ship at the requesting station | last, so a failure before this point never leaves a grid on the map |
-| Reservation overwrite | replaces the sentinel with the real grid id | success only |
+| Admit | station validity, registry gate, ownership, one-ship-per-card | all before any await |
+| Claim | reserves the id with a sentinel, synchronously | gate and claim must not be separated by an await |
+| Fetch | index row, then walks revisions newest to oldest | the durability ladder, see the durability page |
+| Materialize | loads the blob onto a staging map | |
+| Restore | captured state, then damage; pipe gas on the first node-group rebuild | order matters: general state before the typed sidecars |
+| Scrub | clears stale FTL and in-progress markers | for blobs written before those store-side strips existed |
+| Revive | charged machines, HTN brains, repair baseline | see below |
+| Rebind | deed first, then station and shuttle record, console locks, ownership timestamp | the deed is what the rest keys off |
+| Present | places the ship at the requesting station | last, so an earlier failure never strands a grid |
+| Confirm | replaces the sentinel with the real grid id | success only; failures release instead |
 
-The recurring theme in the second half of that list is **derived state that no longer derives**. A loaded grid does not re-fire map initialization, so anything whose setup hangs off map init has to be re-run by hand: NPC brains, charged machines, the repair baseline. Each one is a separate explicit pass, and each is a place a future feature will need to add itself.
+**Revive has no store-side partner, and that is the honest shape.** A loaded grid never re-fires map initialization, so everything gated on it has to be re-run by hand on arrival: NPC brains wake (and their stale targets are cleared), charged machines like gravity generators get their activation re-fired because their fields come back already full so the charge loop sees no edge, and the repair baseline is regenerated because it hangs off ship purchase, which a retrieve is not.
 
-> **Note:** the failure path releases the reservation on every exit, and a success replaces it rather than releasing it. Getting that backwards leaks a ship id that can never be retrieved again.
+Naming Revive as its own phase is what stops the next person adding a map-init-gated feature and wondering why it is inert on retrieved ships.
+
+## The third path
+
+Store and retrieve are not the whole surface. The console tier also serves a **list**: an owner's stored ships, filtered to hide any already live this round, refreshed after every store and retrieve. It touches neither pipeline and it is the path the player-facing work will lean on hardest.
+
+## Invariants, which belong to no phase
+
+Some correctness properties are not any step's job. They are properties of the whole round trip, and they are verified by exercising it rather than by unit-testing a phase.
+
+| Invariant | How it is checked |
+|---|---|
+| The reborn hull is physically alive | load a real roster vessel, round-trip it, then tick physics; a grid whose broadphase or contact list came back inconsistent throws every tick |
+| No entity is dropped, duplicated or substituted | the store-side validation diff, plus a round-trip test on stack counts |
+| Every roster vessel survives a round trip | a sweep that stores each vessel prototype in turn |
+
+Modeling these as phases would be wrong. Naming them as invariants tells you they need round-trip tests, not unit tests, and that a change anywhere in either sequence can break them.
+
+## An await is a window
+
+Not a phase, a rule, and it applies at both tiers. Every `await` yields the game thread and the world keeps running underneath it. Anything checked before one must be re-checked after it.
+
+The pipeline re-checks organics after the commit await. The console tier re-checks that the console, the card and the operator still exist after each of its awaits, because a player can walk away, a card can be pulled, and a console can be destroyed mid-operation. Any new await inherits the obligation, and the set of things to re-check depends on which tier it sits in.
 
 ## What the port lands on
 
-The implementation binds to a specific set of this fork's systems. All but one are present here, which is the useful result of checking.
-
 | Dependency | Origin | Present in this fork |
 |---|---|---|
-| Shuttle records | Frontier | yes |
-| Sector services | Frontier | yes |
-| Extra station information | Frontier | yes |
-| Market data | Frontier | yes |
-| Shipyard system | Frontier | yes |
+| Shuttle records, sector services, extra station information, market data, shipyard | Frontier | yes |
 | Ship repair data | Monolith | yes |
-| Vending machine inventory entry, lathe recipe batch | Wizards' Den | yes |
-| Station AI, nuke, singularity, HTN, node container | Wizards' Den | yes |
+| Vending inventory entry, lathe recipe batch, station AI, nuke, singularity, HTN, node container | Wizards' Den | yes |
 | Ship size classification | the reference implementation | yes, ported 2026-08-19 |
 
-**Ship size classification was the one gap and it is now closed.** It is an enum of six hull classes plus one system that classifies a grid by its filled tile count against five inclusive breakpoints: Cutter to 96 tiles, Corvette to 192, Frigate to 384, Cruiser to 768, Capital to 1536, and SuperCapital above that. The drydock uses exactly one call from it, to populate the size class column on the index row. It lives at `Content.Shared/_Triad/ShipSize/`, and its 13 breakpoint cases pass.
+Ship size classification is now at `Content.Shared/_Triad/ShipSize/`: six hull classes by filled tile count, inclusive breakpoints at 96, 192, 384, 768 and 1536 tiles. Its 13 breakpoint cases pass.
+
+**The port surface is larger than the pipeline files.** The console tier lives in `_NF/Shipyard` rather than alongside the storage systems, and it has a client-side row control with it. Any inventory that counts only the storage directory is short by that tier.
 
 ## Engine drift
 
-The reference implementation was written against engine `278.0.0`. This fork is pinned to `287.0.0`, nine major versions ahead, so the port is not a straight copy and API drift should be assumed until each call is checked.
+The reference implementation was written against engine `278.0.0`. This fork is pinned to `287.0.0`, nine major versions ahead, so the port is not a copy and API drift should be assumed until each call is checked.
 
-Two checks have been run and both came back clean.
+Two checks came back clean. The engine it was written against is itself a fork, but its three custom commits are all physics performance work and touch nothing the drydock uses, so there is no custom engine to reproduce. Both serialization entry points exist at our pin, including the reader and writer overloads the in-memory path needs.
 
-**The engine it was written against is a fork, and its divergence is irrelevant here.** That engine sits three commits past its own tag, and all three are physics performance work: box2d-v3 parallelism, constraint solver graph colouring, and broadphase decomposition. None of it touches serialization, maps, or entities, so nothing the drydock depends on lives in a custom engine we cannot reproduce.
-
-**The serialization surface the drydock leans on hardest exists in our engine.** Both save and load entry points are present at `287.0.0`, including the reader and writer overloads that make the in-memory path possible without a temporary file, and both options structs are present.
-
-That is not a clearance for the whole port, only for its riskiest single dependency. The remaining drift surface is every other engine call in roughly 2,500 lines, and the honest expectation is that some of it moved.
-
-**Drift is not hypothetical, and the first ported file hit it.** Ship size classification came across with its integration test, which reached for a map manager property on the server test instance and for map and grid creation on the map manager itself. None of the three exist at `287.0.0`: the property is gone, and both creation calls now live on the shared map system. That is a two-line fix on a 67-line port, which is the encouraging reading, but it is also the first file out of the gate. Budget for this on every file rather than treating it as a surprise.
+**Drift is not hypothetical, and the first ported file hit it.** Ship size classification came across with an integration test that reached for a map manager property on the server test instance and for map and grid creation on the map manager itself. None of the three exist at `287.0.0`; both creation calls now live on the shared map system. Two lines on a 67-line port, but it was the first file out of the gate. Budget for it per file.
 
 ## Verification status
 
-**Measured, on this fork, 2026-08-19 against `feat/triad-drydock-system` @ `3c19023442`.** The dependency inventory above, each entry resolved by symbol search against this tree. The absence of ship size classification, with three passing controls in the same batch. The presence of both engine serialization entry points and their overload shapes. The engine pin difference and the content of the three custom engine commits.
+**Measured, on this fork, 2026-08-19 against `feat/triad-drydock-system` @ `0ce709055a`.** The dependency inventory, each entry resolved by symbol search. The presence of both engine serialization entry points and their overload shapes. The engine pin difference and the content of the three custom engine commits. The absence of any caller for the stored-ship delete path.
 
-**Read from the reference implementation, not present in this fork.** Both sequences and every ordering rationale on this page. These were read from source and its comments rather than observed running, so they describe intent faithfully and behaviour only as far as the code matches its own comments. Nothing here has been executed against this fork's content.
+**Read from the reference implementation, not present in this fork.** Every phase, every ordering rule, the three kinds of mutation and the law between them, the abort order including the station re-book, and the tier split. Read from source and its comments plus the behaviour named by its 38 tests, not observed running. Nothing here has been executed against this fork's content.
 
-**Not verified.** Whether the two sequences survive contact with this fork's content unchanged. Monolith-derived content that this fork carries and the reference implementation does not is the obvious risk, and ship combat damage state is the specific thing to check first, since damage already needs a typed sidecar to survive at all.
+**Not verified.** Whether either sequence survives contact with this fork's content unchanged. Monolith-derived content this fork carries and the reference implementation does not is the obvious risk, and ship combat damage is the first thing to check, since damage already needs a typed sidecar to survive at all.
 
-**Open.** Everything past the serialization entry points on the engine drift question.
+**Still unread at the time of writing.** The bodies of the fidelity system and the reflective capture, beyond roughly a quarter of each. The retrieve phase list is inferred from its structure, comments and tests rather than from reading every line.
 
 ## Open questions
 
 1. Which engine calls outside the serialization entry points moved between `278.0.0` and `287.0.0`?
-2. Does this fork carry content whose state needs a typed sidecar that the reference implementation never needed?
-3. The store path runs several world-wide entity scans; what does that cost on a populated sector, and does it need amortizing before it ships?
-4. Should ship size classification land as its own small subsystem, or fold into the drydock as an implementation detail?
+2. Does this fork carry content whose state needs a typed sidecar the reference implementation never needed?
+3. The store path runs several world-wide entity scans; what does that cost on a populated sector? The author's own note says correctness first, fold them into one grid-child walk once profiling exists.
+4. Does the console tier's one-ship-per-card rule survive into our design, or is that a Frontier-shaped constraint we would rather not inherit?
 
 ## Upstream surface
 
-Nothing on this page adds upstream surface beyond what [Drydock System Design](Drydock-System-Design) already lists. The dependency inventory is read-only: the drydock calls these systems, and does not modify them.
+The dependency inventory above is read-only: the drydock calls these systems and does not modify them. The console tier is the exception and is listed on [Drydock System Design](Drydock-System-Design), because store and retrieve messages have to join a Frontier component's message set.
 
 ## Related pages
 
 - [Drydock System Design](Drydock-System-Design), the hub
+- [Drydock Durability Design](Drydock-Durability-Design), what a stored ship is guaranteed and where that guarantee stops
 - [Drydock State Fidelity Design](Drydock-State-Fidelity-Design), the capture and strip layer
 - [Ship Save Retirement Design](Ship-Save-Retirement-Design), the order the current system comes out in
