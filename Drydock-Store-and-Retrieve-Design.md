@@ -106,6 +106,12 @@ Naming Revive as its own phase is what stops the next person adding a map-init-g
 
 Store and retrieve are not the whole surface. The console tier also serves a **list**: an owner's stored ships, filtered to hide any already live this round, refreshed after every store and retrieve. It touches neither pipeline and it is the path the player-facing work will lean on hardest.
 
+## The fourth path
+
+The re-bake ladder on [Drydock Durability Design](Drydock-Durability-Design) makes the pipelines' third caller a **system principal**, and the phase model already says exactly which phases it uses. A tier 2 semantic re-bake is a retrieve without a player glued to a store without a player: fetch, materialize and restore on a nullspace map, then prepare, freeze, serialize, seal and commit straight back. It skips Admit's authorization, Evict, Rebind, Present and Confirm, because there is no card, no deed and nobody watching. It **keeps the sentinel claim**, because concurrency does not care who the caller is. Nothing about the phases changes; the console tier is simply not involved, which is what the tier split was cut for.
+
+Tier 1, the document re-bake, does not appear here at all. It never materializes anything, so it touches neither pipeline: it is a pure YAML transform plus a database write, and it lives entirely on the durability page.
+
 ## Invariants, which belong to no phase
 
 Some correctness properties are not any step's job. They are properties of the whole round trip, and they are verified by exercising it rather than by unit-testing a phase.

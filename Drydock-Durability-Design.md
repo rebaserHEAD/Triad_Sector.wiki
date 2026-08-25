@@ -1,5 +1,5 @@
 **Status:** published
-**Verified:** 2026-08-19 against `feat/triad-drydock-system` @ `0ce709055a` for this fork's side; the mechanisms are read from the reference implementation, see Verification status
+**Verified:** 2026-08-25 against `feat/triad-drydock-system` @ `0ce709055a` for this fork's side; the mechanisms are read from the reference implementation, see Verification status
 **Scope:** what a stored ship is guaranteed, how the system behaves when something goes wrong, and the gaps that need closing before release. The ordered phases are on [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design). Server backups, database administration and hosting are out of scope.
 
 A ship is somebody's creation and they take it personally. Once this ships we are making a promise we cannot walk back, so this page states exactly what the promise is, what backs it, and where it currently stops short.
@@ -46,6 +46,8 @@ That matters more than it looks, because of how it interacts with the ladder. Fa
 
 The consequence is that **content drift is the one failure the ladder cannot absorb, and it is the failure nothing warns about**. Remove a prototype, or bump the map format, and a stored ship becomes unretrievable with a log line and no prior signal to its owner. A fork that renames and removes prototypes as a matter of course will hit this, and the removal of a prototype orphaning saved ships is already a known hazard here.
 
+This gap is no longer aspirational to close. The re-bake ladder below is the design that closes it.
+
 ### There is no way to remove a stored ship
 
 A delete exists in the database layer and **has no caller anywhere in the repository**. No admin command, no player action, nothing.
@@ -61,9 +63,52 @@ Retention defaults to keeping the last three revisions, pruned at store. Three c
 Ranked by how much regret each one prevents.
 
 1. **Compare the drift key at store, and warn the owner then**, while the ship is still in front of them and re-storing costs nothing. Advisory, never blocking. Checking only at retrieve tells somebody their ship is gone at precisely the moment they wanted it back.
-2. **Refuse at retrieve on detected drift**, with a reason that distinguishes "this references content that no longer exists" from a generic load failure, in the log and in what the player is told. Re-baking a drifted blob is the aspiration; refusing clearly is the launch behaviour.
-3. **Persist a per-revision manifest** from a recursive walk, retained longer than blobs, as the substrate for the administrative diff.
+2. **Refuse at retrieve on detected drift**, with a reason that distinguishes "this references content that no longer exists" from a generic load failure, in the log and in what the player is told. The comparison runs **after the migration mappings are applied**, per the re-bake ladder below; refusing clearly is the launch behaviour and the ladder is what keeps refusal rare.
+3. **Persist a per-revision manifest** from a recursive walk, retained longer than blobs, as the substrate for the administrative diff. It doubles as the re-bake sweep's work list.
 4. **Add a floor rather than a pin**: never prune a ship's only remaining revision, and never prune below two. A pin on "proven to load" promises less than it sounds, because proven-then only implies loadable-now if content has not moved since.
+5. **Land the re-bake schema even though the worker comes later**: a revision kind separating a player's store from a system rewrite, and provenance naming the revision a re-bake was derived from. Columns are cheap now and expensive to retrofit under live data.
+
+## Content moves, and the ladder that keeps stored ships current
+
+Written after reading the migration prior art this fork already ships. The finding that anchors everything: **the engine-side half of a migration layer already exists and already applies to our blobs.** `MapMigrationSystem` subscribes to `BeforeEntityReadEvent` and rewrites or deletes prototype ids at every entity deserialization, driven by four mapping files with `triad_migration.yml` among them, and retrieve materializes through the standard loader. The rename discipline this fork already follows for maps covers stored ships for free.
+
+### Four channels of change, four different reactions
+
+| Change | Fingerprint sees it? | What happens at retrieve |
+|---|---|---|
+| Prototype changed in place, same id | No; the fingerprint hashes ids, not content | Loads. Delta-versus-prototype serialization self-heals every field the player never overrode, which makes most content updates apply themselves. Overridden fields stay stored, layered onto the new definition: best case a free upgrade, worst case an incoherent hybrid, and nothing refuses either way |
+| Prototype renamed or removed, with a migration mapping | Yes | The loader rewrites or deletes the id before the entity is read. Already handled, at no cost to this design |
+| Prototype removed, no mapping | Yes | Unretrievable today, with a log line. This is the class refusal and the ladder exist for |
+| C# component or field renamed | No | The captured-state eraser, covered above; the key-set hash is its detection fix |
+| Engine map format moved | The format version column sees it | The loader reads a window of older formats; outside the window, nothing helps. See the engine roll section below |
+
+> **Important:** the second row exposes a bug in the refusal decision as first written. A drifted blob still holds the old id, so a raw comparison refuses exactly the ships the loader would fix on its own. **The drift comparison must run the blob's id set through the migration mappings before comparing.** Refusal is for drift nothing can heal, not for renames we handled correctly.
+
+With the per-ship fingerprint scope and the post-mapping rule together, drift finally has a precise definition: **a blob id that no longer resolves to a prototype after the migration mappings are applied, or a format version outside the loader's window.** An added prototype moves nothing, because the fingerprint is the ship's own id set, not the registry's.
+
+### The re-bake ladder
+
+Content drift is healed in the background by an append-only ladder, and refusal at retrieve is the backstop rather than the player experience. The ladder is built almost entirely from pieces that already exist, because **the revision model is the migration substrate**: a re-bake is nothing more than a revision written by the system instead of by a player.
+
+A maintenance system owns a sweep and a queue. At server start, the only moment content can have changed, it checks every `Stored` row's current revision for drift; the manifest makes "which ships reference a changed prototype" a database query with no blob parsing. Clean ships are untouched. Drifted ships enter tier 1.
+
+**Tier 1: document re-bake, off the game thread.** A pure transform: blob YAML in, the same four migration mapping files applied, fingerprint and manifest recomputed, new bytes out. It is text plus a database write with no ECS contact, so it runs on a worker thread during the round, throttled. The result commits as a new revision with a system kind and provenance pointing at the revision it came from, and the old revision stays on the ladder, so a wrong migration mapping is recoverable by definition. This tier clears the rename and delete class, which is most drift, and un-trips the refusal gate as a side effect. Being a pure function, it gets a unit test of the obvious shape: blob in, migrated blob out.
+
+**Tier 2: semantic re-bake, on the game thread, between rounds.** Ships still refused after tier 1 are queued for a full round trip through the existing pipelines: fetch, materialize and restore on a nullspace map, then straight back through prepare, freeze, serialize, seal and commit. It runs at round end or on an idle server under a small per-boundary budget, and the queue drains over days, which is acceptable because the refusal gate protects anyone reaching for a ship before its turn. The exact phase subset is on [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design); the short version is that it skips every player-facing phase and keeps the sentinel claim, because concurrency does not care who the caller is.
+
+**Retrieve time is the last line, not the mechanism.** The migration mappings apply at every load regardless, and post-mapping refusal stays as the guard for a ship the ladder has not reached yet.
+
+### What the ladder deliberately does not do
+
+The fingerprint stays a hash of prototype ids. Extending it to hash prototype *content* would catch the in-place mutation channel, and would also trip on every balance tweak to anything any stored ship carries, making refusal the common case for a class of change that delta serialization mostly heals on its own. In-place mutation is deliberately not gated: the manifest diff is the forensic tool for the rare case where self-healing was not enough, and tier 2 runs on refusals only. A machine that rewrote every stored ship on every balance pass would turn the revision ladder into noise and bury a player's own saves under system revisions.
+
+### The engine roll is the hard case
+
+Everything above heals *content* drift. The channel that will actually hurt is **the serializer itself moving** when the engine rolls forward: a map format bump, a change to how deltas are written, a changed component serialization shape. The format version is already stored per revision and the loader reads a window of older formats, so the plan of record is: tier 1 carries document-level format shims where a rewrite can bridge a bump, tier 2 re-bakes the rest, and **an engine roll-forward is not complete until every stored ship has been re-baked into the new format while the old one still loads**. The loader's tolerance window is the resource being spent; after it closes, an un-re-baked blob is unreadable by any code we still ship. That makes the stored-ship sweep a line on the engine-bump checklist rather than a thing discovered broken a month later.
+
+### What this costs at phase 1
+
+Only the persisted shape lands early, because schema is the expensive part to retrofit: the revision kind and provenance columns, manifest rows queryable per revision, and the post-mapping comparison rule wherever the compare lands. The maintenance system itself comes later without schema pain: tier 1 mid-branch once store exists, tier 2 after retrieve is solid, since it is orchestration over both pipelines and nothing more.
 
 ## Decisions
 
@@ -75,7 +120,12 @@ Ranked by how much regret each one prevents.
 | Validation runs before anything is filed | a refusal is cheap, a bad revision is not |
 | Blob integrity is checked per revision, over the uncompressed document | distinguishes a storage fault from a serializer fault |
 | Pruning shares a transaction with the write | a torn prune could otherwise delete the old blob without landing the new one |
-| **Retrieve refuses on detected drift** | a refusal with a clear reason beats loading something we know references content that no longer exists. Re-baking a drifted blob is the aspiration, not the launch behaviour |
+| **Retrieve refuses on detected drift** | a refusal with a clear reason beats loading something we know references content that no longer exists. The re-bake ladder is what keeps refusal rare rather than common |
+| **The drift comparison runs after the migration mappings are applied** | a raw id comparison refuses exactly the ships `MapMigrationSystem` would fix at load. Refusal is for drift nothing can heal |
+| **Content drift is healed by a background, append-only re-bake ladder; refusal is the backstop, not the experience** | tier 1 rewrites blob documents through the migration mappings off the game thread; tier 2 round-trips the remainder through the real pipelines between rounds, on refusals only |
+| **A re-bake appends a revision carrying a system kind and provenance, never rewrites in place** | a wrong migration mapping stays recoverable, and a player's own saves stay distinguishable from the machine's rewrites of them |
+| **The fingerprint stays an id-set hash; in-place prototype mutation is deliberately not gated** | delta serialization self-heals most of it, and gating it would make refusal the common case on every balance pass |
+| **An engine roll-forward is not complete until every stored ship is re-baked into the new format** | the loader's old-format window is the only bridge, and it closes |
 | **The store-time drift warning is advisory, never blocking** | a blocking store leaves a player unable to put their ship away through no fault of their own. Warn while the ship is still in front of them; refuse later only if it actually cannot be rebuilt |
 | **Deletion lands as part of an admin tooling surface**, not a bare command | see below |
 | **Whether a ship is lost is a human call, never a programmatic one** | the same shape as the tamper-protection workflow this fork already runs: the system records, an administrator adjudicates, the decision is audited |
@@ -89,6 +139,7 @@ Ranked by how much regret each one prevents.
 | Blob retention depth, and what the forensic record is separated into | see the retention section below |
 | How long a forensic manifest is kept | settled in principle: it belongs to the hull and spans every owner. What remains is the horizon, and whether any player-facing view exists at all |
 | Whether players are ever offered a rollback to a previous revision | changes retention from a safety knob into a feature |
+| The tier 1 throttle and the tier 2 per-boundary budget | numbers, not shape; measure once the roster sweep produces real blob sizes and re-bake timings |
 
 ## Admin tooling
 
@@ -199,6 +250,8 @@ That answers **added** and **removed** exactly, per container, which is where lo
 
 **Measured, on this fork, 2026-08-19 against `feat/triad-drydock-system` @ `0ce709055a`.** That the delete path has no caller anywhere in the reference implementation's repository, and that the drift columns are written and read back but never compared, both established by full-repository search rather than by reading a single file.
 
+**Measured, on this fork, 2026-08-25 against the same commit.** The migration prior art behind the ladder: `MapMigrationSystem` subscribes to `BeforeEntityReadEvent` and applies four mapping files, `migration.yml`, `nf_migration.yml`, `mono_migration.yml` and `triad_migration.yml`, rewriting or deleting prototype ids before each entity is read, so any blob loaded through the standard loader gets renames and deletions applied without this design lifting a finger. Also read the same day, from the reference implementation: the fingerprint hashes the sorted prototype ids **the blob itself references**, per ship, not the global registry, which is what makes the post-mapping comparison and the "additions are invisible" property possible.
+
 **Read from the reference implementation, not present in this fork.** Every mechanism in the guarantees table, the ladder's exact fallback conditions, the two-tier validation diff, and the transaction boundary around pruning.
 
 **Reasoned, not measured.** That three revisions is a thin net. Nobody has measured how often a store produces a revision that later fails to load, and the validation backstop exists specifically to make that rare. The concern is the interaction, not an observed failure rate.
@@ -207,11 +260,12 @@ That answers **added** and **removed** exactly, per container, which is where lo
 
 ## Open questions
 
-1. Does the drift verdict differ between an added prototype, a removed one, and a map format bump? An addition is harmless; a removal is not.
-2. How long is a forensic manifest kept, given that it is a record of what a player owned?
-3. What does the recursive manifest walk actually record per entity: prototype id alone, or enough to answer "changed" as well as "added" and "removed"?
-4. What does a player see when every revision fails verification? Today it is a refusal and a server log.
-5. Does re-baking a drifted blob ever become real, and what would it mean: substitute a replacement prototype, or drop the entity and tell the owner what was lost?
+1. How long is a forensic manifest kept, given that it is a record of what a player owned?
+2. What does the recursive manifest walk actually record per entity: prototype id alone, or enough to answer "changed" as well as "added" and "removed"?
+3. What does a player see when every revision fails verification? Today it is a refusal and a server log.
+4. What does tier 2 do with an entity whose prototype is gone and has no migration mapping: substitute something, or drop it and tell the owner what was lost? Dropping with a manifest record is the honest lean, but it has not been decided.
+
+Two earlier questions are answered by the ladder: the drift verdict no longer distinguishes an added prototype because the per-ship fingerprint never saw additions in the first place, and re-baking is now the design rather than an aspiration.
 
 ## Related pages
 

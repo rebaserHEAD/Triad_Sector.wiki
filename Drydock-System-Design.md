@@ -1,5 +1,5 @@
 **Status:** published
-**Verified:** 2026-08-19 against `feat/triad-drydock-system` @ `3c19023442`
+**Verified:** 2026-08-25 against `feat/triad-drydock-system` @ `0ce709055a`; per-claim stamps in Verification status
 **Scope:** the replacement store and retrieve system for deeded ships: where a stored ship lives, what identifies it, and the gates a store must pass. The state fidelity layer and the retirement of the system that runs today are separate pages, linked below. Ship purchase, ship sale, and the shipyard economy are out of scope.
 
 The drydock replaces ship saving outright. A player stores a deeded ship at a console and the server files it in its own database under a stable identity; retrieving it rebuilds the ship at the requesting station. Nothing about the stored ship passes through the player's machine.
@@ -76,7 +76,9 @@ A store either succeeds or refuses with a reason, and a refusal leaves the live 
 | Tamper protection retires with the old system | Its threat model is a client-held file, which stops existing |
 | Old revisions are pruned keep-last-N, in the same transaction as the write | Settled by the implementation: unbounded growth was never the design, and a torn prune could delete the old blob without landing the new one. Only the depth is open |
 | The console tier serves a stored-ship list, filtered to hide ships already live this round | Settled by the implementation. What that list *shows* per ship is still a UI decision |
-| Retrieve refuses on detected content drift; re-baking is aspirational | Refusing with a clear reason beats loading a blob we know names content that is gone |
+| Retrieve refuses on detected content drift; the re-bake ladder keeps refusal rare | Refusing with a clear reason beats loading a blob we know names content that is gone |
+| Content drift is healed by a background, append-only re-bake ladder | Tier 1 rewrites blob documents through the map migration mappings off the game thread; tier 2 round-trips the remainder through the real pipelines between rounds, on refusals only. Re-bakes append revisions with a system kind and provenance, never rewriting in place. See [Drydock Durability Design](Drydock-Durability-Design) |
+| The drift comparison runs after the migration mappings are applied | `MapMigrationSystem` already fixes renames and deletions at load from `triad_migration.yml` and its three siblings; a raw id comparison would refuse exactly the ships the loader would fix |
 | The store-time drift warning is advisory, never blocking | A blocking store leaves a player unable to put their ship away through no fault of their own |
 | Ship deletion lands inside an admin tooling surface, anchored on a revision diff | "My stuff is gone" becomes a question with an answer instead of an argument |
 | Whether a ship is lost is adjudicated by a person, never derived programmatically | Same workflow shape as tamper protection today. A row is never returned to retrievable on its own, so the safe failure is "wait for a human" rather than "hand out a second copy" |
@@ -139,7 +141,7 @@ The privacy question does not disappear, it moves. The proposal is to split it b
 
 **Reasoned, not measured.** That the fidelity layer plus the validation backstop actually closes the machine-contents loss described above. The reference implementation carries 28 integration tests covering store, retrieve, gates, and fidelity, but they have not been run against this fork's content, and this fork's content is what decides whether the coverage is adequate.
 
-**Open, not yet examined.** Retrieve performance on large grids, database growth under revisioning, and the behaviour of the prototype fingerprint when a ship is stored across a content update.
+**Open, not yet examined.** Retrieve performance on large grids, and database growth under revisioning. The behaviour of the fingerprint across a content update, previously listed here, was examined 2026-08-25 and is now designed: see the re-bake ladder on [Drydock Durability Design](Drydock-Durability-Design).
 
 ## Open questions
 
@@ -147,7 +149,7 @@ The privacy question does not disappear, it moves. The proposal is to split it b
 2. What does a player see when a store is refused, and can they act on it without an admin?
 3. Does the drydock replace the shipyard console's save and load strip, or sit beside it during the transition?
 4. What is the retention policy for old blob revisions?
-5. Does a stored ship remain retrievable after the vessel prototype it was built from changes or disappears?
+5. Answered since first writing: a stored ship *does* remain retrievable across content change. Renames and deletions with a migration mapping are healed at load and by the tier 1 re-bake; in-place changes self-heal through delta serialization; only an unmapped removal refuses, and the remaining question, what tier 2 does with an entity nothing can map, is on [Drydock Durability Design](Drydock-Durability-Design)
 
 ## Upstream surface
 
@@ -160,6 +162,8 @@ The drydock touches three things this fork does not own, and each will fight a f
 **The database schema is shared.** New tables and a new migration land in `Content.Server.Database`, which every fork in the chain also migrates. The migration must be generated for both providers in the same change, or the snapshot desyncs and the next migration anyone writes is malformed.
 
 **The engine is nine major versions ahead of what this was written against**, and one dependency does not exist in this fork at all. Both are assessed on [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design); the short version is that the serialization surface the design rests on is present at our pin, and the missing dependency is 67 lines.
+
+**The serializer itself is the long-term risk, and the biggest one this system carries.** The blob format belongs to the engine, and every engine roll-forward can move it: a format bump, a change to how deltas are written, a changed component shape. The stored format version, the loader's tolerance window for older formats, and the re-bake ladder are the whole defence, and the operational rule that follows is on [Drydock Durability Design](Drydock-Durability-Design): an engine bump is not complete until every stored ship has been re-baked into the new format while the old one still loads.
 
 ## Related pages
 
