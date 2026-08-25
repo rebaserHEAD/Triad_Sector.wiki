@@ -123,7 +123,8 @@ Captured state is keyed by strings of the form component name, separator, field 
 1. What does this fork's serializability audit actually find, and how much does the capture manifest grow as a result?
 2. Should a stripped field be reported somewhere, at least once per type per store, so that silent loss stays visible?
 3. Does the probe walk cost anything measurable on a large grid once the per-type cache is warm?
-4. What happens to captured state when the component or field it was keyed to is renamed between store and retrieve?
+
+One earlier question is answered on this page itself: captured state keyed to a renamed component or field is silently skipped, per the rename landmine above. The policy that acts on it, including why the re-bake ladder must not run before the skip log exists, is on [Drydock Durability Design](Drydock-Durability-Design).
 
 ## Upstream surface
 

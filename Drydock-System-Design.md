@@ -149,7 +149,8 @@ The privacy question does not disappear, it moves. The proposal is to split it b
 2. What does a player see when a store is refused, and can they act on it without an admin?
 3. Does the drydock replace the shipyard console's save and load strip, or sit beside it during the transition?
 4. What is the retention policy for old blob revisions?
-5. Answered since first writing: a stored ship *does* remain retrievable across content change. Renames and deletions with a migration mapping are healed at load and by the tier 1 re-bake; in-place changes self-heal through delta serialization; only an unmapped removal refuses, and the remaining question, what tier 2 does with an entity nothing can map, is on [Drydock Durability Design](Drydock-Durability-Design)
+
+One earlier question is answered: a stored ship *does* remain retrievable across content change. Renames and deletions with a migration mapping are healed at load and by the tier 1 re-bake; in-place changes self-heal through delta serialization; only an unmapped removal refuses, and what tier 2 does with an entity nothing can map is the remaining piece, on [Drydock Durability Design](Drydock-Durability-Design).
 
 ## Upstream surface
 

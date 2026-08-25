@@ -30,7 +30,7 @@ The scratch map used by the validation diff never map-initializes and never tick
 
 ## Where the promise currently stops
 
-Three gaps. None is a design flaw; each is a half that was designed and left unbuilt, which is a far better position than one nobody considered.
+Four gaps. None is a design flaw; each is a half that was designed and left unbuilt, which is a far better position than one nobody considered.
 
 ### There are two drift classes, and the fingerprint only sees one
 
@@ -94,7 +94,9 @@ A maintenance system owns a sweep and a queue. At server start, the only moment 
 
 **Tier 1: document re-bake, off the game thread.** A pure transform: blob YAML in, the same four migration mapping files applied, fingerprint and manifest recomputed, new bytes out. It is text plus a database write with no ECS contact, so it runs on a worker thread during the round, throttled. The result commits as a new revision with a system kind and provenance pointing at the revision it came from, and the old revision stays on the ladder, so a wrong migration mapping is recoverable by definition. This tier clears the rename and delete class, which is most drift, and un-trips the refusal gate as a side effect. Being a pure function, it gets a unit test of the obvious shape: blob in, migrated blob out.
 
-**Tier 2: semantic re-bake, on the game thread, between rounds.** Ships still refused after tier 1 are queued for a full round trip through the existing pipelines: fetch, materialize and restore on a nullspace map, then straight back through prepare, freeze, serialize, seal and commit. It runs at round end or on an idle server under a small per-boundary budget, and the queue drains over days, which is acceptable because the refusal gate protects anyone reaching for a ship before its turn. The exact phase subset is on [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design); the short version is that it skips every player-facing phase and keeps the sentinel claim, because concurrency does not care who the caller is.
+**Tier 2: semantic re-bake, on the game thread, between rounds.** Ships still refused after tier 1 are queued for a full round trip through the existing pipelines: fetch, materialize and restore on the staging map where materialize already lands, then straight back through prepare, freeze, serialize, seal and commit. It runs at round end or on an idle server under a small per-boundary budget, and the queue drains over days, which is acceptable because the refusal gate protects anyone reaching for a ship before its turn. The exact phase subset is on [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design); the short version is that it skips every player-facing phase and keeps the sentinel claim, because concurrency does not care who the caller is.
+
+> **Important:** tier 2 can launder a loss if it runs blind. A re-bake of a ship refused for captured-state drift materializes with the renamed keys silently skipped, re-stores what remains, and un-trips the gate: the loss becomes permanent and the evidence disappears in the same pass. So tier 2 must not run until the skip log from [Drydock State Fidelity Design](Drydock-State-Fidelity-Design) records exactly what was dropped, and the manifest keeps the pre-re-bake captured-key set. Converting a silent loss into a recorded one is acceptable; converting it into no record at all is not.
 
 **Retrieve time is the last line, not the mechanism.** The migration mappings apply at every load regardless, and post-mapping refusal stays as the guard for a ship the ladder has not reached yet.
 
@@ -106,9 +108,9 @@ The fingerprint stays a hash of prototype ids. Extending it to hash prototype *c
 
 Everything above heals *content* drift. The channel that will actually hurt is **the serializer itself moving** when the engine rolls forward: a map format bump, a change to how deltas are written, a changed component serialization shape. The format version is already stored per revision and the loader reads a window of older formats, so the plan of record is: tier 1 carries document-level format shims where a rewrite can bridge a bump, tier 2 re-bakes the rest, and **an engine roll-forward is not complete until every stored ship has been re-baked into the new format while the old one still loads**. The loader's tolerance window is the resource being spent; after it closes, an un-re-baked blob is unreadable by any code we still ship. That makes the stored-ship sweep a line on the engine-bump checklist rather than a thing discovered broken a month later.
 
-### What this costs at phase 1
+### What this costs up front
 
-Only the persisted shape lands early, because schema is the expensive part to retrofit: the revision kind and provenance columns, manifest rows queryable per revision, and the post-mapping comparison rule wherever the compare lands. The maintenance system itself comes later without schema pain: tier 1 mid-branch once store exists, tier 2 after retrieve is solid, since it is orchestration over both pipelines and nothing more.
+Only the persisted shape lands early, because schema is the expensive part to retrofit: the revision kind and provenance columns, and manifest rows queryable per revision, in the phase 1 model classes and carried into the phase 2 migration on [Ship Save Retirement Design](Ship-Save-Retirement-Design), plus the post-mapping comparison rule wherever the compare lands. The maintenance system itself comes later without schema pain: tier 1 mid-branch once store exists, tier 2 after retrieve is solid, since it is orchestration over both pipelines and nothing more.
 
 ## Decisions
 
@@ -220,7 +222,7 @@ Retention serves three consumers and only one of them is measured in revisions.
 
 Keep-last-N gives count-depth. Forensics needs time-depth. A player storing twice a round burns three revisions in a round and a half, so an administrator investigating a week-old claim has nothing left to compare. Raising the count moves that wall slightly and multiplies storage.
 
-**Deeper retention does not help drift.** An older blob references older content, so it is more likely to name a removed prototype, not less. Drift protection comes from refusing on detection, not from keeping more revisions.
+**Deeper retention does not help drift.** An older blob references older content, so it is more likely to name a removed prototype, not less. Drift protection comes from the re-bake ladder and the post-mapping refusal, not from keeping more revisions.
 
 The proposal is therefore to **separate the forensic record from the retrievable blob**. Blobs stay at a small count, sized for the ladder. A small per-revision **manifest** is persisted alongside them and kept on a much longer horizon, and administrative diffs run on manifests rather than blobs. That buys arbitrary time-depth without hoarding multi-megabyte payloads.
 
