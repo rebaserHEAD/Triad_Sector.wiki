@@ -26,6 +26,7 @@ Rows are in page order.
 | ShitMed Classic tier 1 | `feat/shitmed-classic-tier1` | 589 behind | Rebase, then the three deferred items |
 | Server exception sweep round 2 | `fix/server-exception-sweep` | 568 behind | Diagnose why it was reverted |
 | Melee and ore silo deleted-entity guards | No | n/a | Two small patches, already diagnosed |
+| Previous-round clock audit | No | n/a | Census timestamp DataFields lacking the offset serializer |
 
 ## Console radar performance
 
@@ -155,3 +156,15 @@ Two small, fully diagnosed patches left over from the 2026-06-19 live triage. Bo
 - Add `if (!Exists(client)) continue;` plus pruning to the client-iteration loop in `OreSiloSystem.cs` (around line 68), and harden `OnClientShutdown`.
 
 **Start here.** These are the cheapest wins on this page. Both are small, scoped, already diagnosed, and no branch claims them.
+
+## Previous-round clock audit
+
+A recurring bug class the maintainer reports biting repeatedly in recent PRs: state that stores an absolute timestamp (`TimeSpan` against the game clock, or a `GameTick`) survives a round boundary or a grid save, and comes back carrying the previous round's clock. Timers that never fire, cooldowns that last hours, "just happened" state that reads as ancient.
+
+**Why it matters.** The engine already owns the fix for the serialization half: fields marked with the time-offset serializer are corrected at load. The class exists because marking the field is opt-in and forgetting it is silent. The drydock design work (2026-08-25) named it as a fifth dimension of the map-init boundary and handles its own narrow slice by re-deriving the ownership timestamp at retrieve, but the class is fork-wide and predates the drydock: any grid save, round-persistent record, or cross-round component hits it.
+
+**What exists.** The class is named, with mechanism, on [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design) (the map-init boundary section). The methodology for closing it exists as a worked example: the drydock serializability audit test (`Content.IntegrationTests/Tests/_Triad/Drydock/DrydockSerializabilityAuditTest.cs`) walks every registered component's DataFields against a predicate and reports the gap set; the same walk with a "timestamp-typed field lacking the offset serializer" predicate is this audit. The structural index answers the static half in one query per type.
+
+**What is left.** Everything. No census has been taken, so the size of the gap set is unknown, and the reported PR incidents were not catalogued as they happened.
+
+**Start here.** Take the census: every `[DataField]` of type `TimeSpan` or `GameTick` not carrying `TimeOffsetSerializer`, filtered to components that can ride a grid save or survive a round. Classify each as mark-the-field, re-derive-on-load, or genuinely-absolute (wall-clock records are fine). The audit-test shape makes it a permanent gate rather than a one-off sweep. Deliberately out of scope for the drydock branch.
