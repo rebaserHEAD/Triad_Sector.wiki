@@ -42,6 +42,10 @@ Everything that fails the probe is stripped by default. A short reviewed manifes
 
 That manifest is the only fork-specific knob in the whole layer, and it is the piece Triad owns and will extend. Everything else adapts to whatever content exists.
 
+Alongside the probe there is a separate, explicit strip list of whole components cut before serialization. It holds **two entries**: the repair baseline, which is derived state regenerated on arrival, and station membership, which would otherwise reload as an invalid reference. Both are restored on abort.
+
+Two entries and a three-type capture manifest is the entire hand-maintained surface. The system that runs today maintains several tables an order of magnitude larger, enumerated on [Ship Save System Filtering](Ship-Save-System-Filtering), plus a keep-marker carried by 544 prototypes. That difference is the point of the probe: what is hand-maintained shrinks to the cases a machine genuinely cannot decide.
+
 The direction of the default is the important part, and it inverts the current system. Today an allow-list decides which **entities** survive, defaulting to deletion, which means every new loose item type in the game is a latent data-loss bug until someone marks it. Here the allow-list decides which unserializable **state fields** are worth preserving, defaulting to strip, and everything the serializer can write is kept with no list involved. The list shrinks from "every item type worth keeping in the game" to "the few unserializable types worth keeping", and the failure mode of forgetting an entry shrinks with it: a forgotten entry loses a field that regenerates, instead of deleting a player's belongings.
 
 > **Important:** stripping is not free of consequence, it is just a smaller consequence. A stripped field comes back at its default. The manifest is what separates "regenerates harmlessly" from "the player will notice", and reviewing it is a content decision, not a mechanical one.

@@ -76,6 +76,7 @@ Ranked by how much regret each one prevents.
 | **Deletion lands as part of an admin tooling surface**, not a bare command | see below |
 | **Whether a ship is lost is a human call, never a programmatic one** | the same shape as the tamper-protection workflow this fork already runs: the system records, an administrator adjudicates, the decision is audited |
 | **A row is never returned to retrievable automatically**, including on the death of its grid | when the system cannot tell what happened, the safe answer is to wait for a person rather than hand out a second copy |
+| **A restore abandons the previous deed and mints a fresh one against the ship id** | the old deed was abandoned when its grid died; the restore should not have to find it, and losing a card must never cost somebody their ship |
 
 **Open.**
 
@@ -111,6 +112,26 @@ The important property is the failure direction. When the system cannot tell wha
 That has a real cost worth stating: **every legitimate loss becomes an administrative decision.** In a fork where ships are shot at, the volume of those decisions is a live question, and it is a staffing question rather than a technical one.
 
 > **Important:** this state model is also the only thing standing between the design and an item duplication loop. See the landmine below.
+
+## Three things that are not the same thing
+
+Most of the confusion in this area comes from one component being asked to do three jobs. Separating them is what makes a restore simple.
+
+| Concept | Lives on | Job |
+|---|---|---|
+| **Authority** | the row's state | decides whether a retrieve or a restore may happen at all |
+| **Identity** | the ship id, stamped on the grid-side deed before serialization | says which ship this is, and rides inside the blob |
+| **Holder claim** | the deed minted onto a card | says who is currently carrying it, and is disposable |
+
+A restore therefore **abandons the previous deed and mints a fresh one against the ship id**, onto whichever card the owner presents. It does not need to find the old card, and it does not need the old card to still exist. The previous deed was abandoned the moment its grid died.
+
+The grid-side deed is not stripped at store, so the ship id rides the blob and comes back with the ship. Its holder reference points at a card outside the grid, which the store deliberately ignores as an external reference, so it returns blank and the rebind phase re-establishes it. That is the same rebind an ordinary retrieve performs; a restore is that phase with a different card presented and an approval in front of it.
+
+Two consequences worth stating outright.
+
+**Losing a card must never lose somebody their ship.** The row is the truth and the card is a convenience. Any design that makes the card authoritative gets this backwards.
+
+**The one-ship-per-card rule is about card capacity, not about preventing duplication.** Once the row state exists, duplication prevention lives there entirely. Today the rule is accidentally doing both jobs, which is the landmine below.
 
 ## The stale deed landmine
 
