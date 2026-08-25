@@ -85,15 +85,16 @@ A store either succeeds or refuses with a reason, and a refusal leaves the live 
 | The row is authoritative for ownership; the grid's ownership component is re-stamped from it at retrieve | It is the only record that exists while a ship is stored, which is exactly when a transfer happens. See below |
 | Ships must be transferable between players without command authorization | A player moving a ship they own is not a command decision |
 | Revision history follows the hull, not the deed | The hull holds its history; the deed says who owns it. One continuous record per ship makes a year-old question answerable |
+| **Legacy saves survive the cutover** (2026-08-25) | The import bridge is a real feature: read each legacy save, verify it while the tamper key store still exists, file it as a drydock record. The durability promise starts before the drydock does |
+| **One-ship-per-card is inherited at launch** (2026-08-25) | With the row state doing duplication prevention it is purely a capacity and UX rule, so the smallest surface wins; revisit when the transfer terminal ships |
+| **Restore from history is admin-only at launch** (2026-08-25) | Player rollback can be added later without schema change, since revisions already exist; retention stays sized for the ladder and forensics |
 
 **Open.**
 
 | Decision | What it blocks |
 |---|---|
-| Whether ships saved under the current system must survive the cutover | Decides whether the import bridge is a real feature or a throwaway script, and whether the tamper key store outlives the switch. See [Ship Save Retirement Design](Ship-Save-Retirement-Design) |
 | Blob retention depth, and what the forensic record separates into | Pruning is settled, the depth is not, and depth is the wrong knob for the diff an administrator needs. See [Drydock Durability Design](Drydock-Durability-Design) |
 | How long a record of what a player owned is kept | A retention question with a privacy dimension |
-| Whether players are ever offered a rollback to a previous revision | Turns retention from a safety knob into a feature |
 
 ## Ownership, and designing for transfer
 
@@ -145,7 +146,7 @@ The privacy question does not disappear, it moves. The proposal is to split it b
 
 ## Open questions
 
-1. Must ships stored under the current system survive the cutover?
+1. Answered 2026-08-25: legacy saves survive the cutover, locked in the decisions table above.
 2. What does a player see when a store is refused, and can they act on it without an admin?
 3. Does the drydock replace the shipyard console's save and load strip, or sit beside it during the transition?
 4. What is the retention policy for old blob revisions?

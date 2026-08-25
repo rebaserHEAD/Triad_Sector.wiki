@@ -140,8 +140,9 @@ Only the persisted shape lands early, because schema is the expensive part to re
 |---|---|
 | Blob retention depth, and what the forensic record is separated into | see the retention section below |
 | How long a forensic manifest is kept | settled in principle: it belongs to the hull and spans every owner. What remains is the horizon, and whether any player-facing view exists at all |
-| Whether players are ever offered a rollback to a previous revision | changes retention from a safety knob into a feature |
 | The tier 1 throttle and the tier 2 per-boundary budget | numbers, not shape; measure once the roster sweep produces real blob sizes and re-bake timings |
+
+One earlier open decision closed 2026-08-25: **restore from history is admin-only at launch**. Player rollback stays possible later without schema change, since revisions already exist, and until then retention is sized for the corruption ladder and forensics alone.
 
 ## Admin tooling
 

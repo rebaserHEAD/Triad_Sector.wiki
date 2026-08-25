@@ -82,9 +82,9 @@ It is called out here because it is the one part of the retirement that cannot b
 
 | Decision | What it blocks |
 |---|---|
-| Whether legacy saved ships must survive the cutover | Decides whether phase 4 is a feature or a throwaway script, and whether phases 4 and 5 collapse into one |
 | What the drydock's own audit records, and whether the existing audit tables are reused or replaced | The requirement is settled, the implementation is not: reusing tables wired to signature adjudication may cost more than starting clean |
-| What players are told, and when, if legacy saves are written off | Not a code question, but it gates the cutover |
+
+One earlier open decision closed 2026-08-25: **legacy saved ships survive the cutover.** Phase 4 is a real feature, phases 4 and 5 stay separate, and the tamper key store lives until the bridge has read the last legacy save, exactly as the ordering constraint above already required. The "what are players told if saves are written off" question dissolves with it.
 
 ## Rejected
 
@@ -104,7 +104,7 @@ It is called out here because it is the one part of the retirement that cannot b
 
 ## Open questions
 
-1. Must legacy saved ships survive the cutover?
+1. Answered 2026-08-25: yes, legacy saves survive; see the closed decision above.
 2. Is the audit trail worth re-establishing against drydock operations?
 3. Do any production saves carry the obsolete vessel-prototype component?
 4. Does the empty administrative save-blocking gate survive into the drydock, or retire with the console strip it guards?

@@ -199,7 +199,7 @@ Two checks came back clean. The engine it was written against is itself a fork, 
 1. Which engine calls outside the serialization entry points moved between `278.0.0` and `287.0.0`?
 2. Does this fork carry content whose state needs a typed sidecar the reference implementation never needed?
 3. The store path runs several world-wide entity scans; what does that cost on a populated sector? The author's own note says correctness first, fold them into one grid-child walk once profiling exists.
-4. Does the console tier's one-ship-per-card rule survive into our design, or is that a Frontier-shaped constraint we would rather not inherit?
+4. Answered 2026-08-25: one-ship-per-card is inherited at launch. The row state owns duplication prevention, so the rule is capacity and UX only; it gets revisited when the transfer terminal ships.
 5. Answered since first writing: all four class-four suspects are resolved in the map-init boundary section, one as a third confirmed gap (research clients) and three as clean. What remains open is only the tail: does anything beyond the census's 305 subscribers gate on map init indirectly, through a system that polls lifestage rather than subscribing?
 
 ## Upstream surface
