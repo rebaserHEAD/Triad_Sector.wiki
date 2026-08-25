@@ -102,6 +102,31 @@ The Restore and Revive groupings from earlier drafts are conceptual, not sequent
 
 Naming Revive as its own phase is what stops the next person adding a map-init-gated feature and wondering why it is inert on retrieved ships.
 
+## The map-init boundary
+
+The exact mechanism, verified at engine 287: the blob carries per-entity `mapInit` and `paused` keys, and the deserializer restores those entities straight to the `MapInitialized` lifestage (`RobustToolbox/Robust.Shared/EntitySerialization/EntityDeserializer.cs`, `SetMapInitLifestage`). **`MapInitEvent` never re-fires for a stored ship's entities**, and `ComponentStartup` always does. So the whole question of "what breaks on a retrieved ship" reduces to one census: every map-init subscriber, classified by what its handler's effect is made of.
+
+That census was taken 2026-08-25: **305 subscriptions across 288 files** (188 server, 114 shared). They fall into four classes.
+
+| Class | What the handler does | On a retrieved ship | Examples |
+|---|---|---|---|
+| One-shot content generation | spawns, fills, randomizes into serialized state | already happened, effect rides the blob; **not re-firing is required**, a re-fire would duplicate or re-roll | spawners, storage and container fills, loadouts, random sprites and names, cut-wire and spray-paint on-init, vending stock |
+| Serialized-field defaulting | resolves or defaults DataFields, guarded by null or zero checks | resolved value rides the blob, no-op either way | frequency resolution, radar signature enable, suit sensor mode |
+| Mob and player scoped | actions, body init, traits, AI imprinting | occupants are evicted at store; NPC wake is already a Revive step | actions, body parts, hunger, sleep |
+| **Runtime registration or construction** | builds non-serialized state or registers with a live system | **never happens again; the entity is inert in that dimension** | the Revive list, plus the gaps below |
+
+The fourth class is the only dangerous one, and the Revive list is its hand-maintained answer. The census found the reference list is **incomplete**, with two gaps confirmed by single-caller proof:
+
+**Wire panels come back empty.** `WiresSystem` builds each entity's wire set only in its map-init handler, and `SetOrCreateWireLayout` has exactly one caller: that handler. The serial number and wire seed are serialized DataFields and survive, but the wire list itself is runtime objects. Every airlock, air alarm, APC and vending machine on a retrieved ship has a wires panel with nothing in it, silently, until Revive learns to rebuild layouts.
+
+**The device network is dead.** `DeviceNetworkSystem.ConnectDevice` is called from the map-init auto-connect and from the singleton-server system, nowhere else. Retrieved devices never reconnect: air alarms see no sensors or scrubbers, sensor monitoring sees nothing, device lists reference addresses that no longer answer. Revive must re-run auto-connect for every device carrying the component.
+
+Both gaps are latent in the reference implementation too; this census is what found them. The port grows Revive from three entries to at least five, and the roster round-trip test grows two assertions: wires non-empty and devices connected, post-retrieve.
+
+Checked and clean: the Mono radar signature (applies a serialized field, class two), one-shot generation broadly (class one is roughly a third of the census and *depends* on not re-firing). Still on the checklist, suspected class four but unread: research client registration, station-limited network stamping, nav map beacon bookkeeping, solar panel tracking.
+
+Two contrasts worth writing down. The system running today strips the `mapInit` keys from exports, so legacy loads re-run map-init from scratch: it never had this gap class, and paid instead with re-rolled wires and re-fired one-shot handlers on every load. And time is a fifth, quieter dimension: fields marked with the engine's time-offset serializer are corrected at load, but an unmarked absolute timestamp crosses the round boundary carrying the previous round's clock. The ownership timestamp is already re-derived at Rebind for exactly that reason; any new timestamp field aboard a ship needs the serializer mark or a Revive step.
+
 ## The third path
 
 Store and retrieve are not the whole surface. The console tier also serves a **list**: an owner's stored ships, filtered to hide any already live this round, refreshed after every store and retrieve. It touches neither pipeline and it is the path the player-facing work will lean on hardest.
@@ -163,12 +188,15 @@ Two checks came back clean. The engine it was written against is itself a fork, 
 
 **Read in full, 2026-08-19.** The fidelity system, the reflective capture, and the retrieve path have now been read line by line, closing the earlier "still unread" caveat. The retrieve table above is verified execution order, not inference. The remaining unread surface is the occupant-eject and station-AI partial classes beyond their structure, and the console tier's client control.
 
+**Measured, on this fork, 2026-08-25.** The map-init boundary: the per-entity lifestage restoration read from the engine deserializer at 287, the 305-subscription census from the structural index, and both confirmed Revive gaps established by single-caller proof (the wire layout builder and the device connect path each have exactly the callers named above, cross-checked between the index and the source). The class assignments for unread subscribers are judgment over handler names and known component homes, not line-by-line reads; the checklist in the section says which remain unread.
+
 ## Open questions
 
 1. Which engine calls outside the serialization entry points moved between `278.0.0` and `287.0.0`?
 2. Does this fork carry content whose state needs a typed sidecar the reference implementation never needed?
 3. The store path runs several world-wide entity scans; what does that cost on a populated sector? The author's own note says correctness first, fold them into one grid-child walk once profiling exists.
 4. Does the console tier's one-ship-per-card rule survive into our design, or is that a Frontier-shaped constraint we would rather not inherit?
+5. Of the unread class-four suspects on the map-init boundary (research client, station-limited network, nav map beacons, solar tracking), which actually leave a retrieved ship inert, and does anything beyond the census's 305 subscribers gate on map init indirectly?
 
 ## Upstream surface
 
