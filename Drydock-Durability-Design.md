@@ -83,7 +83,7 @@ Ranked by how much regret each one prevents.
 | Decision | What it blocks |
 |---|---|
 | Blob retention depth, and what the forensic record is separated into | see the retention section below |
-| How long a forensic manifest is kept, given it records what a player owned | a retention decision with a privacy dimension, not just a storage one |
+| How long a forensic manifest is kept | settled in principle: it belongs to the hull and spans every owner. What remains is the horizon, and whether any player-facing view exists at all |
 | Whether players are ever offered a rollback to a previous revision | changes retention from a safety knob into a feature |
 
 ## Admin tooling
@@ -150,6 +150,8 @@ That stale deed is the only thing preventing this: retrieve a ship, unload its c
 Once an administrator can restore a destroyed ship from a previous revision, retention stops being only the corruption ladder's tolerance and becomes **how far back that mercy reaches**. Three stores is very little history for somebody who has flown the same ship for weeks.
 
 This is where the manifest split earns its place twice over. Blobs are what a restore actually needs, and they are expensive. Manifests are what an administrator needs to *see* what a ship held at a given point, they are cheap, and they can be kept long after the blob they describe is gone. An administrator can then say "your ship held these things a month ago" even where the only restorable blobs are recent.
+
+**History belongs to the hull, not to whoever currently owns it**, so a manifest series spans every owner a ship has had. That is deliberate: it is what lets an administrator answer a question about a ship a year and three owners later. It also means a transfer has to appear inside that series as an event, or a diff spanning a change of hands reads as though the cargo was stolen when the ship simply changed owner. See [Drydock System Design](Drydock-System-Design).
 
 ## Retention, and why depth is the wrong knob
 
