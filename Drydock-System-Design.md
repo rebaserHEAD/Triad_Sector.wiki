@@ -79,6 +79,7 @@ A store either succeeds or refuses with a reason, and a refusal leaves the live 
 | Retrieve refuses on detected content drift; re-baking is aspirational | Refusing with a clear reason beats loading a blob we know names content that is gone |
 | The store-time drift warning is advisory, never blocking | A blocking store leaves a player unable to put their ship away through no fault of their own |
 | Ship deletion lands inside an admin tooling surface, anchored on a revision diff | "My stuff is gone" becomes a question with an answer instead of an argument |
+| Whether a ship is lost is adjudicated by a person, never derived programmatically | Same workflow shape as tamper protection today. A row is never returned to retrievable on its own, so the safe failure is "wait for a human" rather than "hand out a second copy" |
 
 **Open.**
 

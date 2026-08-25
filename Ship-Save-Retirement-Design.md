@@ -45,7 +45,9 @@ Tamper protection answers one question: did the player edit the ship file they a
 
 This is worth stating explicitly because the apparatus is good work and removing good work needs a better reason than tidiness. The reason is that its threat model stops existing. Carrying it forward would mean maintaining an RSA signing path, a key store on disk, an audit feed, and an admin panel, all of it guarding a file nobody holds.
 
-The audit trail is the one piece with a life of its own, since it records who loaded what and when, independent of forgery. If that is worth keeping, it needs to be re-established against drydock operations rather than salvaged, because it is currently wired to the signature adjudication it would outlive.
+**The adjudication pattern outlives the cryptography, and that is now decided.** What retires is the signing: RSA envelopes, the key store, and the checks that decide whether a file was forged. What survives is the shape around it, an administrator in the loop making a judgement call that gets written down, because the drydock needs exactly that for approving a restore of a lost ship. See [Drydock Durability Design](Drydock-Durability-Design).
+
+So the audit trail is rebuilt rather than removed. It has to be re-established against drydock operations instead of salvaged, because it is currently wired to the signature adjudication it outlives, but the requirement for it does not go away. Neither does the admin panel it feeds, in shape if not in code.
 
 ## Deliberately left in place
 
@@ -74,13 +76,14 @@ It is called out here because it is the one part of the retirement that cannot b
 | Tamper retires after the import bridge, never before | Verifying a legacy save needs the key store |
 | The marker sweep is last | It is a content-wide YAML change and a merge-conflict generator |
 | Phase 0 removals comment out upstream declarations rather than deleting them | A future merge surfaces a conflict instead of silently reintroducing dead configuration |
+| The admin-in-the-loop adjudication pattern is kept, only the cryptography retires | The drydock needs an administrator approving a restore and a record of that decision, which is the same workflow shape tamper protection runs today |
 
 **Open.**
 
 | Decision | What it blocks |
 |---|---|
 | Whether legacy saved ships must survive the cutover | Decides whether phase 4 is a feature or a throwaway script, and whether phases 4 and 5 collapse into one |
-| Whether the audit trail is re-established against drydock operations | Decides whether one part of the tamper apparatus is rebuilt rather than removed |
+| What the drydock's own audit records, and whether the existing audit tables are reused or replaced | The requirement is settled, the implementation is not: reusing tables wired to signature adjudication may cost more than starting clean |
 | What players are told, and when, if legacy saves are written off | Not a code question, but it gates the cutover |
 
 ## Rejected

@@ -74,6 +74,8 @@ Ranked by how much regret each one prevents.
 | **Retrieve refuses on detected drift** | a refusal with a clear reason beats loading something we know references content that no longer exists. Re-baking a drifted blob is the aspiration, not the launch behaviour |
 | **The store-time drift warning is advisory, never blocking** | a blocking store leaves a player unable to put their ship away through no fault of their own. Warn while the ship is still in front of them; refuse later only if it actually cannot be rebuilt |
 | **Deletion lands as part of an admin tooling surface**, not a bare command | see below |
+| **Whether a ship is lost is a human call, never a programmatic one** | the same shape as the tamper-protection workflow this fork already runs: the system records, an administrator adjudicates, the decision is audited |
+| **A row is never returned to retrievable automatically**, including on the death of its grid | when the system cannot tell what happened, the safe answer is to wait for a person rather than hand out a second copy |
 
 **Open.**
 
@@ -90,6 +92,43 @@ Deletion is not a standalone command, it is one action inside an administrative 
 The anchor feature is a **diff between two stored revisions**: what was added, removed or changed. That is what turns "my stuff is gone" from an argument into a question with an answer, and it is worth designing the storage around rather than bolting on later.
 
 > **Important:** the diff is what should drive the retention design, not the other way round. See below.
+
+## Restoring a lost ship is a human decision
+
+Whether a ship counts as lost is **not** determined programmatically. A person looks at the situation and makes the call, in the same shape as the tamper-protection workflow this fork already runs: the system records state and evidence, an administrator adjudicates, and the decision is written down.
+
+That choice is what lets the state model stay small.
+
+| State | Meaning | Retrieve? |
+|---|---|---|
+| `Stored` | sitting in the drydock | yes |
+| `CheckedOut` | handed to the world at some point and not stored since | no |
+
+Retrieve moves a row to `CheckedOut`. A successful store moves it back to `Stored` with a new revision. **Nothing moves it back automatically**, including the death of its grid. An administrator moves it back by approving a restore against a chosen revision, and that approval is audited.
+
+The important property is the failure direction. When the system cannot tell what happened, the row stays `CheckedOut`, the ship stays unretrievable, and a human decides. Nothing silently hands a second copy to anybody, and nothing silently writes a ship off.
+
+That has a real cost worth stating: **every legitimate loss becomes an administrative decision.** In a fork where ships are shot at, the volume of those decisions is a live question, and it is a staffing question rather than a technical one.
+
+> **Important:** this state model is also the only thing standing between the design and an item duplication loop. See the landmine below.
+
+## The stale deed landmine
+
+Today the block on re-retrieving a destroyed ship exists **entirely by accident**, and the accident is load-bearing.
+
+When a grid dies, the pipeline deliberately releases its entry from the in-memory active-ship registry, with the stated intent that "its owner could retrieve it again this round". Meanwhile the console tier mints a deed onto the player's card at retrieve and enforces one ship per card. **Nothing clears a card deed when its grid dies**: there is no termination handler in the shipyard or shuttle-records code, and deeds are only removed through explicit console paths such as selling or storing.
+
+So the pipeline frees the ship and the console refuses anyway, because the card still carries a deed to a grid that no longer exists. The player is stuck, with no administrative path to unstick them.
+
+That stale deed is the only thing preventing this: retrieve a ship, unload its cargo onto a station, let the ship die, retrieve again from the same stored revision, and the cargo exists twice. The active-ship registry prevents two grids existing at once; it does nothing about one after another.
+
+> **Important:** clearing the dangling deed on grid death looks like an obvious one-line fix and would open an item duplication exploit. The block has to be **replaced** by the row state above, not removed. Clearing the stale deed is safe only once `CheckedOut` is what refuses the retrieve.
+
+## Restore, and what it does to retention
+
+Once an administrator can restore a destroyed ship from a previous revision, retention stops being only the corruption ladder's tolerance and becomes **how far back that mercy reaches**. Three stores is very little history for somebody who has flown the same ship for weeks.
+
+This is where the manifest split earns its place twice over. Blobs are what a restore actually needs, and they are expensive. Manifests are what an administrator needs to *see* what a ship held at a given point, they are cheap, and they can be kept long after the blob they describe is gone. An administrator can then say "your ship held these things a month ago" even where the only restorable blobs are recent.
 
 ## Retention, and why depth is the wrong knob
 
