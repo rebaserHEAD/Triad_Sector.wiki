@@ -76,15 +76,18 @@ A store either succeeds or refuses with a reason, and a refusal leaves the live 
 | Tamper protection retires with the old system | Its threat model is a client-held file, which stops existing |
 | Old revisions are pruned keep-last-N, in the same transaction as the write | Settled by the implementation: unbounded growth was never the design, and a torn prune could delete the old blob without landing the new one. Only the depth is open |
 | The console tier serves a stored-ship list, filtered to hide ships already live this round | Settled by the implementation. What that list *shows* per ship is still a UI decision |
+| Retrieve refuses on detected content drift; re-baking is aspirational | Refusing with a clear reason beats loading a blob we know names content that is gone |
+| The store-time drift warning is advisory, never blocking | A blocking store leaves a player unable to put their ship away through no fault of their own |
+| Ship deletion lands inside an admin tooling surface, anchored on a revision diff | "My stuff is gone" becomes a question with an answer instead of an argument |
 
 **Open.**
 
 | Decision | What it blocks |
 |---|---|
 | Whether ships saved under the current system must survive the cutover | Decides whether the import bridge is a real feature or a throwaway script, and whether the tamper key store outlives the switch. See [Ship Save Retirement Design](Ship-Save-Retirement-Design) |
-| What happens on detected content drift | The largest open question for a system meant to last. See [Drydock Durability Design](Drydock-Durability-Design) |
-| Who may delete a stored ship | The delete exists in the database layer with no caller; there is currently no admin surface at all |
-| Retention depth, and whether a proven-good revision is exempt from pruning | Pruning itself is settled, the depth is not |
+| Blob retention depth, and what the forensic record separates into | Pruning is settled, the depth is not, and depth is the wrong knob for the diff an administrator needs. See [Drydock Durability Design](Drydock-Durability-Design) |
+| How long a record of what a player owned is kept | A retention question with a privacy dimension |
+| Whether players are ever offered a rollback to a previous revision | Turns retention from a safety knob into a feature |
 
 ## Rejected
 

@@ -56,10 +56,10 @@ Retention defaults to keeping the last three revisions, pruned at store. Three c
 
 Ranked by how much regret each one prevents.
 
-1. **Act on the drift key at store, not at retrieve.** Compare the fingerprint against the current prototype set when the ship is stored and warn the owner then, while the ship is still in front of them and re-storing costs nothing. Checking only at retrieve tells somebody their ship is gone at precisely the moment they wanted it back.
-2. **Give retrieve a drift policy**, even a blunt one. At minimum distinguish "this blob references prototypes that no longer exist" from a generic load failure, in the log and in what the player is told, so support can tell a bug from a content change.
-3. **Wire the delete to an admin command** with an audit line. Small, and it is the difference between an incident and a shrug.
-4. **Pin the newest revision that has completed a successful retrieve**, so pruning can never reclaim a blob we have proven loads.
+1. **Compare the drift key at store, and warn the owner then**, while the ship is still in front of them and re-storing costs nothing. Advisory, never blocking. Checking only at retrieve tells somebody their ship is gone at precisely the moment they wanted it back.
+2. **Refuse at retrieve on detected drift**, with a reason that distinguishes "this references content that no longer exists" from a generic load failure, in the log and in what the player is told. Re-baking a drifted blob is the aspiration; refusing clearly is the launch behaviour.
+3. **Persist a per-revision manifest** from a recursive walk, retained longer than blobs, as the substrate for the administrative diff.
+4. **Add a floor rather than a pin**: never prune a ship's only remaining revision, and never prune below two. A pin on "proven to load" promises less than it sounds, because proven-then only implies loadable-now if content has not moved since.
 
 ## Decisions
 
@@ -71,15 +71,49 @@ Ranked by how much regret each one prevents.
 | Validation runs before anything is filed | a refusal is cheap, a bad revision is not |
 | Blob integrity is checked per revision, over the uncompressed document | distinguishes a storage fault from a serializer fault |
 | Pruning shares a transaction with the write | a torn prune could otherwise delete the old blob without landing the new one |
+| **Retrieve refuses on detected drift** | a refusal with a clear reason beats loading something we know references content that no longer exists. Re-baking a drifted blob is the aspiration, not the launch behaviour |
+| **The store-time drift warning is advisory, never blocking** | a blocking store leaves a player unable to put their ship away through no fault of their own. Warn while the ship is still in front of them; refuse later only if it actually cannot be rebuilt |
+| **Deletion lands as part of an admin tooling surface**, not a bare command | see below |
 
 **Open.**
 
 | Decision | What it blocks |
 |---|---|
-| What retrieve does on detected drift: refuse, warn and load anyway, or attempt a re-bake | the drift policy above, and what players are told |
-| Whether the drift warning at store is advisory or blocks the store | a blocking check protects the ship; an advisory one respects the player's time |
-| Retention depth, and whether a proven-good revision is exempt from pruning | how deep the safety net is |
-| Who may delete a stored ship, and whether the owner may | the admin surface, and the data-removal story |
+| Blob retention depth, and what the forensic record is separated into | see the retention section below |
+| How long a forensic manifest is kept, given it records what a player owned | a retention decision with a privacy dimension, not just a storage one |
+| Whether players are ever offered a rollback to a previous revision | changes retention from a safety knob into a feature |
+
+## Admin tooling
+
+Deletion is not a standalone command, it is one action inside an administrative surface over ship storage. That surface reads state straight from the database and shows what an administrator needs when a player says something is missing.
+
+The anchor feature is a **diff between two stored revisions**: what was added, removed or changed. That is what turns "my stuff is gone" from an argument into a question with an answer, and it is worth designing the storage around rather than bolting on later.
+
+> **Important:** the diff is what should drive the retention design, not the other way round. See below.
+
+## Retention, and why depth is the wrong knob
+
+Retention serves three consumers and only one of them is measured in revisions.
+
+| Consumer | Actually wants | Depth needed |
+|---|---|---|
+| The corruption ladder | any structurally sound blob | 2 to 3; corruption hits the newest write, so depth buys little |
+| Administrative forensics | two comparable points, possibly weeks apart | depth in **time**, not count |
+| Player rollback, if it is ever offered | the state before the last store | 2 |
+
+Keep-last-N gives count-depth. Forensics needs time-depth. A player storing twice a round burns three revisions in a round and a half, so an administrator investigating a week-old claim has nothing left to compare. Raising the count moves that wall slightly and multiplies storage.
+
+**Deeper retention does not help drift.** An older blob references older content, so it is more likely to name a removed prototype, not less. Drift protection comes from refusing on detection, not from keeping more revisions.
+
+The proposal is therefore to **separate the forensic record from the retrievable blob**. Blobs stay at a small count, sized for the ladder. A small per-revision **manifest** is persisted alongside them and kept on a much longer horizon, and administrative diffs run on manifests rather than blobs. That buys arbitrary time-depth without hoarding multi-megabyte payloads.
+
+Two facts make this cheap and one makes it not quite free.
+
+The manifest is **already computed and discarded**: the validation backstop tallies grid children by prototype id at every store to run its tier-2 diff. Persisting that tally costs almost nothing.
+
+That tally is **one level deep**. It walks the grid's direct children only, so a locker's contents, a bag's contents and anything inside a machine are invisible to it, which is exactly where lost-item claims live. The manifest needs a recursive walk to answer the question an administrator will actually ask. Same shape, deeper walk, still far cheaper than another blob.
+
+**Blob size is unmeasured and should not be guessed.** The index row already records a size in bytes, and a roster sweep test stores every vessel prototype in turn, so instrumenting that run yields the real distribution across actual ships before any number is fixed.
 
 ## Verification status
 
@@ -93,11 +127,11 @@ Ranked by how much regret each one prevents.
 
 ## Open questions
 
-1. What is the drift policy, and does it differ between an added prototype, a removed one, and a map format bump?
-2. Should an owner be told at store time that their ship references content that has since changed?
-3. How deep should retention be, and does a proven-good revision become exempt from pruning?
-4. Who can delete a stored ship, and what is written down when they do?
-5. What does a player see when every revision fails verification? Today it is a refusal and a server log.
+1. Does the drift verdict differ between an added prototype, a removed one, and a map format bump? An addition is harmless; a removal is not.
+2. How long is a forensic manifest kept, given that it is a record of what a player owned?
+3. What does the recursive manifest walk actually record per entity: prototype id alone, or enough to answer "changed" as well as "added" and "removed"?
+4. What does a player see when every revision fails verification? Today it is a refusal and a server log.
+5. Does re-baking a drifted blob ever become real, and what would it mean: substitute a replacement prototype, or drop the entity and tell the owner what was lost?
 
 ## Related pages
 
