@@ -80,6 +80,8 @@ A store either succeeds or refuses with a reason, and a refusal leaves the live 
 | The store-time drift warning is advisory, never blocking | A blocking store leaves a player unable to put their ship away through no fault of their own |
 | Ship deletion lands inside an admin tooling surface, anchored on a revision diff | "My stuff is gone" becomes a question with an answer instead of an argument |
 | Whether a ship is lost is adjudicated by a person, never derived programmatically | Same workflow shape as tamper protection today. A row is never returned to retrievable on its own, so the safe failure is "wait for a human" rather than "hand out a second copy" |
+| The row is authoritative for ownership; the grid's ownership component is re-stamped from it at retrieve | It is the only record that exists while a ship is stored, which is exactly when a transfer happens. See below |
+| Ships must be transferable between players without command authorization | A player moving a ship they own is not a command decision |
 
 **Open.**
 
@@ -89,6 +91,26 @@ A store either succeeds or refuses with a reason, and a refusal leaves the live 
 | Blob retention depth, and what the forensic record separates into | Pruning is settled, the depth is not, and depth is the wrong knob for the diff an administrator needs. See [Drydock Durability Design](Drydock-Durability-Design) |
 | How long a record of what a player owned is kept | A retention question with a privacy dimension |
 | Whether players are ever offered a rollback to a previous revision | Turns retention from a safety knob into a feature |
+
+## Ownership, and designing for transfer
+
+Ships change hands. The interface for that is not designed yet, but the shape it needs from the storage layer is, and getting it wrong is cheap to avoid now and expensive to unpick later.
+
+The intended interface is a player-operated terminal taking two identification cards: the current owner's first, the recipient's second. It is deliberately not the records console's command-gated transfer, because a player moving a ship they already own should not need command authorization.
+
+> **Important:** ownership is currently recorded in **two** places that are written at different times. The grid carries an ownership component that rides the blob; the row carries an owner column. Store authorization reads the component and files the row from it, while retrieve authorization and the stored-ship list read the row.
+
+Those two agree today only because every store re-derives the row from the component. A transfer that updates the row alone silently reverts: the recipient retrieves, the grid still carries the original owner's stamp, they store it, and the row is filed back under the original owner. The failure only appears after a full round trip, which is the worst possible time to find it.
+
+**The row is the one that should be authoritative**, because it is the only one that exists while the ship is stored, which is precisely when a transfer happens. The retrieve path already refreshes that ownership component for unrelated reasons, re-deriving online state and a timestamp that would otherwise carry a previous round's clock. Re-stamping the owner from the row in the same place closes the loop and makes the duplicate harmless.
+
+What that buys, if the transfer is required to happen while the ship is **stored**: the operation becomes a single column update. No deed changes hands, because a stored ship has no live deed on anybody's card; the recipient mints their own when they retrieve. That is a much smaller and safer feature than transferring a ship somebody is currently flying.
+
+Three things to settle when the feature is designed:
+
+- **Does the revision history transfer with the ship?** The new owner inherits a record of what the previous owner carried aboard. That is a privacy question as much as a product one.
+- **How does transfer interact with the offline-owner reaper?** Handing a ship to an offline player should not make it immediately eligible for collection.
+- **What is written down?** Transfer is exactly the kind of event people dispute later, so it belongs in the same audit trail as an approved restore.
 
 ## Rejected
 
