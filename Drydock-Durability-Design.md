@@ -1,5 +1,5 @@
 **Status:** published
-**Verified:** 2026-08-25 against `feat/triad-drydock-system` @ `0ce709055a` for this fork's side; the mechanisms are read from the reference implementation, see Verification status
+**Verified:** 2026-08-26 against `feat/triad-drydock-system` @ `1e6a21a535` for this fork's side; the mechanisms are read from the reference implementation, see Verification status
 **Scope:** what a stored ship is guaranteed, how the system behaves when something goes wrong, and the gaps that need closing before release. The ordered phases are on [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design). Server backups, database administration and hosting are out of scope.
 
 A ship is somebody's creation and they take it personally. Once this ships we are making a promise we cannot walk back, so this page states exactly what the promise is, what backs it, and where it currently stops short.
@@ -84,7 +84,7 @@ Three sources, decided 2026-08-25. **Donated legacy saves**, starting with the m
 
 **Counters that get seen.** The design records every loss class: revision fallbacks taken, drift refusals, skipped captured-state keys, ladder throughput, validation mismatches. Those become metrics on the dashboard the existing log triage already uses, with two alerts: any fallback to an older revision is an incident, and a skip count above zero after a merge means the rename eraser fired.
 
-**Audits as gates.** Both audit tests are enumeration passes today. Bucketed and asserted against, a new unserializable type or a new map-init subscriber from upstream fails CI by name instead of stripping a field or leaving a machine inert. The migration-integrity check in the structural index joins the merge-review checklist for "every removed prototype id has a mapping."
+**Audits as gates.** The serializability audit became one on 2026-08-26: its sixteen confirmed types are asserted against a locked list carrying each verdict, with two controls proving the probe still detects a gap it cannot miss, so a new unserializable type from upstream fails CI by name instead of silently stripping a field. The map-init audit is still an enumeration pass and gets the same treatment, so a new subscriber fails CI instead of leaving a retrieved machine inert. The migration-integrity check in the structural index joins the merge-review checklist for "every removed prototype id has a mapping."
 
 **Our own formats are versioned.** `drydock_format_ver` on every revision, already in the schema, so the ladder can migrate sidecar and manifest encodings the way it migrates prototype ids.
 
@@ -128,6 +128,14 @@ The fingerprint stays a hash of prototype ids. Extending it to hash prototype *c
 
 Everything above heals *content* drift. The channel that will actually hurt is **the serializer itself moving** when the engine rolls forward: a map format bump, a change to how deltas are written, a changed component serialization shape. The format version is already stored per revision and the loader reads a window of older formats, so the plan of record is: tier 1 carries document-level format shims where a rewrite can bridge a bump, tier 2 re-bakes the rest, and **an engine roll-forward is not complete until every stored ship has been re-baked into the new format while the old one still loads**. The loader's tolerance window is the resource being spent; after it closes, an un-re-baked blob is unreadable by any code we still ship. That makes the stored-ship sweep a line on the engine-bump checklist rather than a thing discovered broken a month later.
 
+### Drift is exercised locally, never by merging
+
+Testing this ladder does not need an upstream pull, and deliberately avoids one. The drift corpus is already in the repository: four entity migration mapping files carrying roughly a thousand rename and delete entries the fork chain actually performed, with 216 commits of dated history behind them (`migration.yml` at 497 lines, `triad_migration.yml` at 285, `nf_migration.yml` at 226, `mono_migration.yml` at 15, measured 2026-08-26). Every entry is a real drift event, replayable against a stored fixture with nothing fetched.
+
+That imposes one design constraint worth stating before any of it is written. **Drift inputs are parameters, not ambient state.** The tier 1 transform takes a blob and a mapping table and returns a blob. The detector takes a blob, a format window and a known-id set. Neither reaches for the prototype manager or the loaded migration files on its own. Production calls them with the real values, tests call them with synthetic ones, and the whole matrix becomes ordinary unit testing: a rename, a delete, an id that never existed, and a format version sitting on each edge of the loader window. Written the other way, with the transform reading ambient state, the only way to test a rename is to perform one, which means merging upstream to get test coverage.
+
+The one channel this cannot simulate is a real engine format change, and it does not have to: that arrives with the engine pin bump, which carries its own audit. Drydock work stays on 287 throughout.
+
 ### What this costs up front
 
 Only the persisted shape lands early, because schema is the expensive part to retrofit. The schema itself is now locked in full on [Drydock System Design](Drydock-System-Design): the revision kind and provenance columns, both format versions, both drift hashes, and the manifest all live on the persistent revision row, in the phase 1 model classes and carried into the phase 2 migration on [Ship Save Retirement Design](Ship-Save-Retirement-Design). The post-mapping comparison rule lands wherever the compare does. The maintenance system itself comes later without schema pain: tier 1 mid-branch once store exists, tier 2 after retrieve is solid, since it is orchestration over both pipelines and nothing more.
@@ -153,6 +161,7 @@ Only the persisted shape lands early, because schema is the expensive part to re
 | **Whether a ship is lost is a human call, never a programmatic one** | the same shape as the tamper-protection workflow this fork already runs: the system records, an administrator adjudicates, the decision is audited |
 | **A row is never returned to retrievable automatically**, including on the death of its grid | when the system cannot tell what happened, the safe answer is to wait for a person rather than hand out a second copy |
 | **A restore abandons the previous deed and mints a fresh one against the ship id** | the old deed was abandoned when its grid died; the restore should not have to find it, and losing a card must never cost somebody their ship |
+| **Drift inputs are parameters, never ambient state** (2026-08-26) | the transform takes its mapping table and the detector takes its format window, so every drift case is a unit test against the thousand real rename and delete entries already in the repository. The alternative is causing drift to test drift, which means merging upstream for coverage |
 | **Stored ships are never reaped automatically** (2026-08-25) | deletion is an administrator's action through the tooling, never a rule; database cleanup, if ever needed, is a deliberate later operation. Same failure direction as the rest of the page |
 
 **Open.**

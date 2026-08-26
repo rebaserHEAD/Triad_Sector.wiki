@@ -1,5 +1,5 @@
 **Status:** published
-**Verified:** 2026-08-25 against `feat/triad-drydock-system`; per-claim stamps in Verification status
+**Verified:** 2026-08-26 against `feat/triad-drydock-system` @ `1e6a21a535`; per-claim stamps in Verification status
 **Scope:** how state that the engine grid serializer cannot write is preserved across a drydock store and retrieve. The storage model, the console surface, and the retirement sequence are on their own pages. General engine serialization behaviour is out of scope except where it explains a gap.
 
 The engine grid serializer is correct about a ship's structure, which prototypes exist and where they sit, and it silently loses a specific class of state on the way through. This page is the design for the layer that closes that gap, and for why the gap is closed by adapting to content rather than by editing content.
@@ -50,6 +50,10 @@ That manifest is the only fork-specific knob in the whole layer, and it is the p
 
 The serializability audit ran against this fork's content at engine 287 on 2026-08-25 (`Content.IntegrationTests/Tests/_Triad/Drydock/DrydockSerializabilityAuditTest.cs`): 65 static candidate leaves, **16 empirically confirmed unserializable** by the live serialization manager. Most are round-scoped or off-ship state that strips harmlessly: `EntityCoordinates` and `MapCoordinates` fields (FTL targets, NPC stuck positions, spawn rules), console UI filters, active instrument playback, spreader queues, an admin-smite table, mob-scoped alert and consent state, sector-level records that never sit on a ship grid.
 
+**The audit is a gate, not a report** (2026-08-26). The confirmed set is asserted against a locked list in the test, one entry per type carrying its capture-or-strip verdict, so a change to any serializer path fails the build and forces a decision rather than quietly changing what a stored ship keeps. Types are keyed by an assembly-version-free name, because `Type.FullName` embeds the assembly version of every generic argument and would churn the list on each engine bump for reasons that have nothing to do with serializability. Field counts are deliberately not gated: the verdict is per type, so a new field of an already-judged type inherits its decision.
+
+Two controls run alongside it, because a green enumeration proves nothing by itself. A private type with no serializer and no data definition has to trip both stages before anything is measured, which is precisely the failure that bit this audit once already, when the engine moved the gap to two exception doors and the run reported zero. And the empirical stage has to clear some of the static candidates, or it has stopped discriminating and a matching set is a coincidence. Both directions of the gate were verified by corrupting the expected list on purpose and confirming each fails with the offending field site named.
+
 Three findings carried a decision when first written; all three were resolved 2026-08-25 by reading the mechanisms:
 
 | Type | Field | Verdict |
@@ -78,7 +82,7 @@ The other eleven stripped types were each read to their home on 2026-08-25, so "
 
 Alongside the probe there is a separate, explicit strip list of whole components cut before serialization. It holds **two entries**: the repair baseline, which is derived state regenerated on arrival, and station membership, which would otherwise reload as an invalid reference. Both are restored on abort.
 
-Two entries and a three-type capture manifest is the entire hand-maintained surface. The system that runs today maintains several tables an order of magnitude larger, enumerated on [Ship Save System Filtering](Ship-Save-System-Filtering), plus a keep-marker carried by 544 prototypes. That difference is the point of the probe: what is hand-maintained shrinks to the cases a machine genuinely cannot decide.
+Two entries and a two-type capture manifest is the entire hand-maintained surface. The system that runs today maintains several tables an order of magnitude larger, enumerated on [Ship Save System Filtering](Ship-Save-System-Filtering), plus a keep-marker carried by 544 prototypes. That difference is the point of the probe: what is hand-maintained shrinks to the cases a machine genuinely cannot decide.
 
 The direction of the default is the important part, and it inverts the current system. Today an allow-list decides which **entities** survive, defaulting to deletion, which means every new loose item type in the game is a latent data-loss bug until someone marks it. Here the allow-list decides which unserializable **state fields** are worth preserving, defaulting to strip, and everything the serializer can write is kept with no list involved. The list shrinks from "every item type worth keeping in the game" to "the few unserializable types worth keeping", and the failure mode of forgetting an entry shrinks with it: a forgotten entry loses a field that regenerates, instead of deleting a player's belongings.
 
@@ -144,9 +148,11 @@ Captured state is keyed by strings of the form component name, separator, field 
 
 **Measured, on this repo, 2026-08-19 against `feat/triad-drydock-system` @ `3c19023442`.** The 544 and 469 marker carriage counts on the current system, with inheritance folded in.
 
-**Read from the reference implementation, not yet present in this repo.** The probe strategy, the entity-reference context and its rationale, the caching rule, the three-entry capture manifest, and both sidecar shapes were read from the implementation this design is taken from. None of it exists on a branch of this fork yet, so these claims carry no ref into this repository until the port lands. Re-stamp against a real commit at that point.
+**Read from the reference implementation, not yet present in this repo.** The probe strategy, the entity-reference context and its rationale, the caching rule, the capture manifest, and both sidecar shapes were read from the implementation this design is taken from. None of it exists on a branch of this fork yet, so these claims carry no ref into this repository until the port lands. Re-stamp against a real commit at that point.
 
 **Measured, on this fork, 2026-08-25 against `feat/triad-drydock-system` with the audit test landed.** The audit ran against this fork's full component registry at engine 287: 65 static candidates, 16 empirically confirmed unserializable leaf types, enumerated in the audit findings section above. The manifest prediction inverted in one place: vending entries gained `[DataDefinition]` upstream and no longer need capture, while `MarketData` and `LatheRecipeBatch` were confirmed. The two-door exception drift in the engine's write dispatch was found by this run's failed control (zero confirmed against a known-nonzero expectation) and is recorded in the probe section.
+
+**Measured, on this fork, 2026-08-26 against `feat/triad-drydock-system` @ `1e6a21a535`.** The audit is now a gate. Its expected list matches the sixteen confirmed types exactly on a clean run, and both failure directions were exercised by corrupting that list: an unclassified type fails with its field site named, and a type that starts serializing natively fails as a stale entry. The two stage controls pass, so neither the static predictor nor the empirical probe is silently broken.
 
 **Open, not yet examined.** The cost of the probe walk on a large grid, and whether the per-type cache makes it negligible after the first few entities.
 
