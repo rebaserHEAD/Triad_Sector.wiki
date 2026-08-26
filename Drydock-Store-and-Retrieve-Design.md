@@ -198,6 +198,26 @@ The store path landed on 2026-08-26. Three deltas from the reference, plus one b
 
 **The gate caught a real bug in the commit that introduced it.** `Guid` has no engine serializer, so the identity field, typed as one, would have been dropped silently on every store: not refused, not logged, just absent, and a retrieved ship would come back with no identity at all. That is the one piece of state nothing else on the grid can reconstruct. It persists as text under a pinned key now. The general rule this leaves behind is worth stating plainly: **no `Guid` data field, anywhere in this system.**
 
+### What the retrieve port changed
+
+Retrieve landed on 2026-08-26.
+
+**The claim lives in the database.** One conditional update, set checked out where the row says stored, taken before anything is materialized. Two racing retrieves both ask, one wins, and the loser never touches a map. Every failure after the claim releases it, because a ship left checked out is a ship nobody can get back without an administrator. The reference used a process-local dictionary, which is correct for exactly one process that never restarts.
+
+**Revive is six steps, not three.** The three the reference carries are gravity, HTN wake, and the repair baseline. The map-init census found three more, and each is a system whose entire runtime registration lives behind that event:
+
+| Step | What breaks without it |
+|---|---|
+| Wire layouts | `WiresList` is not a data field and the only thing that ever built it was map init, so every panel on the ship opens empty: nothing to cut or pulse, on every airlock and every APC aboard |
+| Device network join | Membership is registration held by the network system rather than state on the device, so alarms, sensors and consoles come back present, powered, and deaf |
+| Research client registration | The server link is a plain property, and the registration that sets it scans the grid on map init |
+
+The wires step needed the only upstream visibility change in the whole drydock: that method was private. Signature and body are untouched and the change is marked, so a merge surfaces it.
+
+**Two more engine drifts**, both caught at compile time: the grid-load overload that takes a reader and a target map, and the largest-grid lookup, which takes a bare component rather than an entity. That brings the port's drift count to four, which is close to what this page told us to budget.
+
+> **Unexercised.** Nothing calls store or retrieve yet. Both halves compile and neither has moved a ship, so the six Revive steps, both sidecars, the validation backstop and the abort path are all written and unproven. The round-trip test is the next piece of work and the first thing that will prove any of it.
+
 ## Verification status
 
 **Measured, on this fork, 2026-08-19 against `feat/triad-drydock-system` @ `0ce709055a`.** The dependency inventory, each entry resolved by symbol search. The presence of both engine serialization entry points and their overload shapes. The engine pin difference and the content of the three custom engine commits. The absence of any caller for the stored-ship delete path.
