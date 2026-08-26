@@ -21,13 +21,17 @@ The ordering constraint that actually forces the shape is narrower than the whol
 | Phase | What | State |
 |---|---|---|
 | 0 | Remove inert configuration and dead surface | done |
-| 1 | Land the drydock systems and their tests, gated off, console not wired | next |
-| 2 | Generate the database migration for this fork's schema, both providers together | |
+| 1 | Land the drydock systems and their tests, gated off, console not wired | in progress |
+| 2 | Database migration for this fork's schema, both providers together | folded into phase 1, see below |
 | 3 | Wire the console: store and retrieve alongside the existing save and load | |
 | 4 | Import bridge: read a legacy saved ship, file it as a drydock record | |
 | 5 | Remove the purge, the sanitizer, the tamper apparatus, and the tamper tables | |
 
 Phase 0 is complete. It removed thirteen configuration variables that no code read and no server preset set, across four files. The full census, including the two independent verification methods and their controls, is on the branch commit rather than restated here.
+
+**Phase 2 turned out not to be separable, and that is settled** (2026-08-26). The EF context runs `Migrate()` at server startup and refuses to boot with pending model changes, so the moment the entity classes existed, every integration test failed on a server that would not start. There is no buildable state in which the model exists and its migration does not. Model and migration land in the same commit, both providers and both snapshots together, which is the rule this fork already follows for any other schema change.
+
+The persistence half of phase 1 landed on 2026-08-26: four tables, both providers, verified by scripting the model per provider rather than by trusting the compiler. The systems half is next.
 
 > **Note:** the six phases are the plumbing, not the finish line. The console and player-facing surface for the drydock is not designed yet, and is expected to be a substantial share of the remaining work.
 

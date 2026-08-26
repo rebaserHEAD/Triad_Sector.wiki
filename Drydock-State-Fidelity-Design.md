@@ -46,6 +46,8 @@ Everything that fails the probe is stripped by default. A short reviewed manifes
 
 That manifest is the only fork-specific knob in the whole layer, and it is the piece Triad owns and will extend. Everything else adapts to whatever content exists.
 
+It is also a single source, as of 2026-08-26: the manifest lives in `DrydockSerializationGap.CapturedTypes` and the audit gate derives its expected capture entries from it rather than restating them, so the store path and the gate cannot disagree about what is captured. The same file holds the two-door exception classification, for the same reason and a sharper one: the audit's control is what proves that classification still works, and that proof is worth nothing unless the runtime probe reads the same code. A second copy would fail exactly where the first one was proven safe.
+
 ### What the audit actually found on this fork
 
 The serializability audit ran against this fork's content at engine 287 on 2026-08-25 (`Content.IntegrationTests/Tests/_Triad/Drydock/DrydockSerializabilityAuditTest.cs`): 65 static candidate leaves, **16 empirically confirmed unserializable** by the live serialization manager. Most are round-scoped or off-ship state that strips harmlessly: `EntityCoordinates` and `MapCoordinates` fields (FTL targets, NPC stuck positions, spawn rules), console UI filters, active instrument playback, spreader queues, an admin-smite table, mob-scoped alert and consent state, sector-level records that never sit on a ship grid.
