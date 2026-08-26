@@ -67,6 +67,26 @@ Ranked by how much regret each one prevents.
 3. **Persist a per-revision manifest** from a recursive walk, retained longer than blobs, as the substrate for the administrative diff. It doubles as the re-bake sweep's work list.
 4. **Add a floor rather than a pin**: never prune a ship's only remaining revision, and never prune below two. A pin on "proven to load" promises less than it sounds, because proven-then only implies loadable-now if content has not moved since.
 5. **Land the re-bake schema even though the worker comes later**: a revision kind separating a player's store from a system rewrite, and provenance naming the revision a re-bake was derived from. Columns are cheap now and expensive to retrofit under live data.
+6. **Establish a database backup cadence on the production box.** There is none today (2026-08-25). Revisions and the ladder protect against bad writes, not against the disk; the promise on this page is exactly as strong as the backup schedule behind it, so this is a launch prerequisite, not an ops nicety.
+7. **Build the golden corpus.** Real ships as frozen fixtures, per the section below. It is the only thing that turns the engine-bump rule into a measurement.
+
+## Keeping it viable
+
+Everything above makes the system good at refusing and recording. This section is the loop that makes a refusal visible, reversible, and provable against real data over years, which is what "viable" means for a fork that merges thirteen upstreams and rolls its engine forward.
+
+**The golden corpus.** Every promise here reduces to "old blobs still load on new code", and the only oracles otherwise are fresh roster ships and structural audits. The corpus is real ships as frozen fixtures in the test project, and one integration test: every fixture materializes, passes the validation diff, and its manifest matches. That test is the CI gate for upstream merges and engine bumps.
+
+Three sources, decided 2026-08-25. **Donated legacy saves**, starting with the maintainer's own: they are the old system's purged, sanitized, signed artifacts, so they enter through the import bridge, get loaded, stored by the drydock, and frozen. They carry what roster ships never will, which is what players actually build. **A test server** where players save and load freely, so drydock-native blobs accumulate from real modification patterns and the abort path, the entity-scan cost and the blob-size distribution all get measured on real ships before launch. **Mutated roster ships** for breadth: every vessel prototype run through a few named recipes (restock a vendor, queue a lathe, damage a wall, move cargo into a locker, fire a gun) so the capture manifest, the damage sidecar and the recursive manifest walk are all exercised deterministically.
+
+> **Important:** fixtures are frozen, never regenerated. A blob rebuilt every run tests today's code against today's code. A committed blob tests last season's ships against today's code, which is the actual promise. A deliberate refresh command re-bakes them with a reviewable diff when we mean to.
+
+**A kill switch.** Two configuration variables, `drydock.enabled` and `drydock.read_only` (retrieve allowed, store refused, ladder paused). The deploy pipeline is daily cron with no rollback path, so a merge that breaks store must refuse loudly rather than file bad revisions for a day, and read-only is the switch that gets reached for.
+
+**Counters that get seen.** The design records every loss class: revision fallbacks taken, drift refusals, skipped captured-state keys, ladder throughput, validation mismatches. Those become metrics on the dashboard the existing log triage already uses, with two alerts: any fallback to an older revision is an incident, and a skip count above zero after a merge means the rename eraser fired.
+
+**Audits as gates.** Both audit tests are enumeration passes today. Bucketed and asserted against, a new unserializable type or a new map-init subscriber from upstream fails CI by name instead of stripping a field or leaving a machine inert. The migration-integrity check in the structural index joins the merge-review checklist for "every removed prototype id has a mapping."
+
+**Our own formats are versioned.** `drydock_format_ver` on every revision, already in the schema, so the ladder can migrate sidecar and manifest encodings the way it migrates prototype ids.
 
 ## Content moves, and the ladder that keeps stored ships current
 

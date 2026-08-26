@@ -35,6 +35,8 @@ Phase 0 is complete. It removed thirteen configuration variables that no code re
 
 **The purge and the sanitizer** can go as soon as nothing calls the save path. They are the two hand-curated filter layers, and the drydock's fidelity layer replaces the job both were doing.
 
+**The import bridge** (phase 4) carries two requirements settled 2026-08-25 by the golden-corpus plan on [Drydock Durability Design](Drydock-Durability-Design). Signature verification is a **separable policy step**, not part of parsing: development has no production keys, and building fixtures from donated saves needs to read a file without verifying it. And the bridge takes an **anonymize option** that strips deed owner, character names and, if wanted, the ship name on the way in, so a donated save becomes a committable fixture without hand editing.
+
 **The tamper apparatus** cannot go until phase 4 has read the last legacy save. It is the signing envelope, the key store, the permit store, the audit log, the policy service, the admin panel across client and server, and a console command. Three database tables go with it.
 
 **The marker components** are swept last, deliberately. The keep-marker is carried by 544 prototypes and the contraband marker by 469, with inheritance folded in. That is a change touching upstream-inherited YAML across most of the content tree, and it is a merge-conflict generator on every subsequent upstream pull. Leaving it to the end means carrying it for days rather than months.

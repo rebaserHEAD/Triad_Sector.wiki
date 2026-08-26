@@ -60,6 +60,22 @@ Three findings carried a decision when first written; all three were resolved 20
 
 Notably absent: ship-combat damage state, the standing first suspect, appears nowhere, because damage is the *deliberately-not-written* class rather than the no-serializer class, and the typed damage sidecar already handles it. The audit answers exactly one of the three gap classes on this page, which is the class the manifest governs.
 
+The other eleven stripped types were each read to their home on 2026-08-25, so "strips harmlessly" is a verdict per type rather than an impression from the names:
+
+| Type | Fields | Where it lives | Why the strip costs nothing |
+|---|---|---|---|
+| `EntityCoordinates` | 8 | FTL target (already cut by the transient-FTL strip), NPC stuck position, scanner last ping, guided and predicted projectiles in flight, a runtime Mono force-parent no prototype carries | all round-scoped positions of things in motion |
+| `StationRecordsFilter` | 2 | records console UI filter | UI state |
+| `MapCoordinates` | 2 | player job spawn point (on the mob, evicted), a game-rule entity (off-grid) | never aboard |
+| `MidiTrack` | 1 | an instrument mid-playback | playback stops; nothing owned is lost |
+| `Entity<EdgeSpreader>` | 1 | the grid entity's own spread queue | per-tick queue; it sits on the grid entity itself, which the probe walk covers |
+| dictionary enumerator | 1 | an admin smite in progress on a mob | evicted, and absurd to persist |
+| `PlayerConsentSettings` | 1 | player mob | evicted |
+| `BountyContract` | 1 | `sectorService/BountyContracts` only | off-grid sector service, never in a blob |
+| `ShuttleRecord` | 1 | `sectorService/ShuttleRecords` only | off-grid sector service, never in a blob |
+| `AlertKey` | 1 | mob alert auto-removal | evicted |
+| `ValueTuple` | 1 | the map entity's sun-shadow cycle | map, not grid |
+
 Alongside the probe there is a separate, explicit strip list of whole components cut before serialization. It holds **two entries**: the repair baseline, which is derived state regenerated on arrival, and station membership, which would otherwise reload as an invalid reference. Both are restored on abort.
 
 Two entries and a three-type capture manifest is the entire hand-maintained surface. The system that runs today maintains several tables an order of magnitude larger, enumerated on [Ship Save System Filtering](Ship-Save-System-Filtering), plus a keep-marker carried by 544 prototypes. That difference is the point of the probe: what is hand-maintained shrinks to the cases a machine genuinely cannot decide.
