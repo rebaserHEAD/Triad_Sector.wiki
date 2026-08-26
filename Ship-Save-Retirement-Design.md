@@ -82,9 +82,9 @@ It is called out here because it is the one part of the retirement that cannot b
 
 | Decision | What it blocks |
 |---|---|
-| What the drydock's own audit records, and whether the existing audit tables are reused or replaced | The requirement is settled, the implementation is not: reusing tables wired to signature adjudication may cost more than starting clean |
+| What the drydock's own audit records | The table starts clean (decided 2026-08-25); which events and columns it carries is settled at implementation |
 
-One earlier open decision closed 2026-08-25: **legacy saved ships survive the cutover.** Phase 4 is a real feature, phases 4 and 5 stay separate, and the tamper key store lives until the bridge has read the last legacy save, exactly as the ordering constraint above already required. The "what are players told if saves are written off" question dissolves with it.
+Two earlier open decisions closed 2026-08-25. **The drydock audit trail starts clean**: a new table shaped around drydock events (restores, transfers, deletions, adjudications), because the tamper tables model a signature verdict and retire in phase 5. And **legacy saved ships survive the cutover.** Phase 4 is a real feature, phases 4 and 5 stay separate, and the tamper key store lives until the bridge has read the last legacy save, exactly as the ordering constraint above already required. The "what are players told if saves are written off" question dissolves with it.
 
 ## Rejected
 
@@ -105,7 +105,7 @@ One earlier open decision closed 2026-08-25: **legacy saved ships survive the cu
 ## Open questions
 
 1. Answered 2026-08-25: yes, legacy saves survive; see the closed decision above.
-2. Is the audit trail worth re-establishing against drydock operations?
+2. Answered 2026-08-25: yes, as a clean drydock-shaped table rather than a reuse of the tamper tables.
 3. Do any production saves carry the obsolete vessel-prototype component?
 4. Does the empty administrative save-blocking gate survive into the drydock, or retire with the console strip it guards?
 

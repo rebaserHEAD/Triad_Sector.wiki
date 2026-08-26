@@ -138,9 +138,10 @@ Only the persisted shape lands early, because schema is the expensive part to re
 
 | Decision | What it blocks |
 |---|---|
-| Blob retention depth, and what the forensic record is separated into | see the retention section below |
-| How long a forensic manifest is kept | settled in principle: it belongs to the hull and spans every owner. What remains is the horizon, and whether any player-facing view exists at all |
+| Blob retention depth | see the retention section below; the manifest split is settled, the blob count is not |
 | The tier 1 throttle and the tier 2 per-boundary budget | numbers, not shape; measure once the roster sweep produces real blob sizes and re-bake timings |
+
+Two more closed 2026-08-25: **manifests are kept indefinitely, scoped to the hull**, deleted only when the ship record is deleted through admin tooling; and **there is no player-facing history view at launch**, so the privacy question the horizon raised has no player-side surface yet.
 
 One earlier open decision closed 2026-08-25: **restore from history is admin-only at launch**. Player rollback stays possible later without schema change, since revisions already exist, and until then retention is sized for the corruption ladder and forensics alone.
 
@@ -263,7 +264,7 @@ That answers **added** and **removed** exactly, per container, which is where lo
 
 ## Open questions
 
-1. How long is a forensic manifest kept, given that it is a record of what a player owned?
+1. Answered 2026-08-25: indefinitely, hull-scoped, deleted with the ship record.
 2. What does the recursive manifest walk actually record per entity: prototype id alone, or enough to answer "changed" as well as "added" and "removed"?
 3. What does a player see when every revision fails verification? Today it is a refusal and a server log.
 4. What does tier 2 do with an entity whose prototype is gone and has no migration mapping: substitute something, or drop it and tell the owner what was lost? Dropping with a manifest record is the honest lean, but it has not been decided.

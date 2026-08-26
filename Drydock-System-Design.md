@@ -67,7 +67,7 @@ Ships here get shot apart, and a grid split hands the engine two or more grids w
 
 Nothing does this today. Thirteen systems subscribe to the split event (IFF, fire control, nav map, the atmos and power consoles) and none of them is the shipyard or deed code, so the grid-side deed simply stays on whichever fragment the engine keeps as the original grid entity, console or not. The drydock adds a split subscriber that re-homes the ship id, the grid-side deed, the shuttle record and station membership onto the console fragment, and strips them from the rest. A store request against a debris fragment then refuses with its own reason rather than filing a hull fragment as the ship.
 
-Two edges are proposed rather than decided: with **several consoles split across fragments**, prefer the fragment that kept the original grid entity if it holds one, else the largest console-bearing fragment; with **no console surviving**, identity stays on the original grid entity and a store is still allowed, since a hull that lost its console is still somebody's ship.
+Two edges, decided the same day: with **several consoles split across fragments**, the fragment that kept the original grid entity wins if it holds a console, else the largest console-bearing fragment; with **no console surviving**, identity stays on the original grid entity and a store is still allowed, since a hull that lost its console is still somebody's ship.
 
 ## Decisions
 
@@ -96,14 +96,16 @@ Two edges are proposed rather than decided: with **several consoles split across
 | **Legacy saves survive the cutover** (2026-08-25) | The import bridge is a real feature: read each legacy save, verify it while the tamper key store still exists, file it as a drydock record. The durability promise starts before the drydock does |
 | **One-ship-per-card is inherited at launch** (2026-08-25) | With the row state doing duplication prevention it is purely a capacity and UX rule, so the smallest surface wins; revisit when the transfer terminal ships |
 | **Restore from history is admin-only at launch** (2026-08-25) | Player rollback can be added later without schema change, since revisions already exist; retention stays sized for the ladder and forensics |
-| **On a grid split, the fragment with the controlling shuttle console is the ship** (2026-08-25) | The console is the part that most makes a ship a ship. Identity, deed, record and station membership re-home onto it; other fragments are debris and refuse a store. See the store gates |
+| **On a grid split, the fragment with the controlling shuttle console is the ship** (2026-08-25) | The console is the part that most makes a ship a ship. Identity, deed, record and station membership re-home onto it; other fragments are debris and refuse a store. Both edges decided too; see the store gates |
+| **Forensic manifests are kept indefinitely, scoped to the hull** (2026-08-25) | Deleted when the ship record is deleted through admin tooling, which already exists as a home for deletion. Maximum forensic reach under the simplest rule |
+| **No player-facing history view at launch** (2026-08-25) | Players see their stored-ship list only. Tenure scoping is already designed if a view is added later, so nothing is foreclosed |
+| **The drydock audit trail starts clean** (2026-08-25) | A new table shaped around drydock events. The tamper tables model a signature verdict and retire in phase 5; reusing them would tie the new system to the schema being removed |
 
 **Open.**
 
 | Decision | What it blocks |
 |---|---|
-| Blob retention depth, and what the forensic record separates into | Pruning is settled, the depth is not, and depth is the wrong knob for the diff an administrator needs. See [Drydock Durability Design](Drydock-Durability-Design) |
-| How long a record of what a player owned is kept | A retention question with a privacy dimension |
+| Blob retention depth | Pruning is settled, the depth is not, and depth is the wrong knob for the diff an administrator needs. Measure blob sizes from the roster sweep first. See [Drydock Durability Design](Drydock-Durability-Design) |
 
 ## Ownership, and designing for transfer
 
@@ -132,8 +134,8 @@ The privacy question does not disappear, it moves. The proposal is to split it b
 ### Still to settle
 
 - **How does transfer interact with the offline-owner reaper?** Handing a ship to an offline player should not make it immediately eligible for collection.
-- **Is the player-facing history view scoped to tenure, or is there no player-facing history view at all?** The second is simpler and may be sufficient.
-- **What is written down?** Transfer is exactly the kind of event people dispute later, so it belongs in the same audit trail as an approved restore.
+- ~~Is the player-facing history view scoped to tenure, or is there none?~~ Decided 2026-08-25: none at launch.
+- ~~What is written down?~~ Decided 2026-08-25: transfers land in the drydock's own clean audit table, alongside restores, deletions and adjudications.
 
 ## Rejected
 
