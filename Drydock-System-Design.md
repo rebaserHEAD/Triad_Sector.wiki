@@ -51,13 +51,13 @@ The schema was re-litigated and locked 2026-08-25, because a persisted schema is
 | `kind` | `PlayerStore` / `SystemRebake` / `LegacyImport`; the import value exists from day one because enum values persist |
 | `derived_from_revision` nullable, `rebake_version` | provenance for the re-bake ladder |
 | `actor_user_id` FK → `player`, nullable | who stored it; null for the system. Owners change, so this is what makes a year-old history read correctly |
-| `created_round_id` FK → `round`, `created_at` | |
+| `created_round_id` FK → `round` **nullable**, `created_at` | nullable because the re-bake ladder runs between rounds, when there is no round to point at. Corrected 2026-08-26 when the model was written; the locked shape had it non-null, which tier 2 would have failed on |
 | `engine_format_ver`, `drydock_format_ver` | the engine's document format and ours, so the ladder can migrate both |
 | `proto_fingerprint`, `captured_key_hash` | both drift classes, per revision |
 | `checksum`, `size_bytes` | over the uncompressed document |
-| `manifest` | JSONB on Postgres with a GIN index applied by migration SQL, TEXT on SQLite. What the drift sweep and the admin diff query |
+| `manifest` | JSONB on Postgres with a GIN index, TEXT on SQLite. What the drift sweep and the admin diff query. Both the column type and the index are declared on the model rather than as migration SQL, so the snapshot carries them and a later migration cannot silently drop them |
 
-**`drydock_blob`**: (`ship_guid`, `revision`) PK, FK → revision with cascade, `blob` as bytea with `STORAGE EXTERNAL`. Pruned keep-last-N under the floor rule. Nothing else lives here.
+**`drydock_blob`**: (`ship_guid`, `revision`) PK, FK → revision with cascade, `blob` as bytea with `STORAGE EXTERNAL`. That storage setting is the one part of this schema with no EF expression behind it, so it is raw SQL in the phase 2 migration and nowhere else. Pruned keep-last-N under the floor rule. Nothing else lives here.
 
 **`drydock_audit`**, the timeline: `id`, `ship_guid` with no foreign key because audit outlives deletion, `ship_name` snapshot, `action` (`Store` / `Retrieve` / `Restore` / `Transfer` / `Delete` / `Rebake` / `Hold` / `Release`), `actor_user_id`, `subject_user_id` (transfer recipient, restore beneficiary), `revision` nullable, `round_id`, `reason`, `created_at`. Indexed on (`ship_guid`, `created_at`) and on actor. Store and retrieve are logged here too, which is what makes it a timeline rather than an exceptions log, and a transfer row in the same series is what lets a diff crossing a change of hands say so.
 
