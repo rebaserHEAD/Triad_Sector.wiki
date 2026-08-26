@@ -61,6 +61,14 @@ A store either succeeds or refuses with a reason, and a refusal leaves the live 
 
 `ValidationFailed` is the one worth stating plainly, because it is the design's answer to the class of bug that has hurt this system before. Before any revision is filed, the freshly serialized blob is compared back against the live grid on persistent state. A disagreement aborts the store, files nothing, and leaves the ship where it is, so a serializer regression cannot silently drop or half-commit a ship. It converts a silent data-loss bug into a loud refusal.
 
+### When the ship is in pieces
+
+Ships here get shot apart, and a grid split hands the engine two or more grids where there was one. **The fragment carrying the shuttle console that controls the ship is the ship** (decided 2026-08-25). The console is the part that matters most to the ship being a ship, so identity follows it; every other fragment is debris and cannot be stored under the ship's id.
+
+Nothing does this today. Thirteen systems subscribe to the split event (IFF, fire control, nav map, the atmos and power consoles) and none of them is the shipyard or deed code, so the grid-side deed simply stays on whichever fragment the engine keeps as the original grid entity, console or not. The drydock adds a split subscriber that re-homes the ship id, the grid-side deed, the shuttle record and station membership onto the console fragment, and strips them from the rest. A store request against a debris fragment then refuses with its own reason rather than filing a hull fragment as the ship.
+
+Two edges are proposed rather than decided: with **several consoles split across fragments**, prefer the fragment that kept the original grid entity if it holds one, else the largest console-bearing fragment; with **no console surviving**, identity stays on the original grid entity and a store is still allowed, since a hull that lost its console is still somebody's ship.
+
 ## Decisions
 
 **Locked.**
@@ -88,6 +96,7 @@ A store either succeeds or refuses with a reason, and a refusal leaves the live 
 | **Legacy saves survive the cutover** (2026-08-25) | The import bridge is a real feature: read each legacy save, verify it while the tamper key store still exists, file it as a drydock record. The durability promise starts before the drydock does |
 | **One-ship-per-card is inherited at launch** (2026-08-25) | With the row state doing duplication prevention it is purely a capacity and UX rule, so the smallest surface wins; revisit when the transfer terminal ships |
 | **Restore from history is admin-only at launch** (2026-08-25) | Player rollback can be added later without schema change, since revisions already exist; retention stays sized for the ladder and forensics |
+| **On a grid split, the fragment with the controlling shuttle console is the ship** (2026-08-25) | The console is the part that most makes a ship a ship. Identity, deed, record and station membership re-home onto it; other fragments are debris and refuse a store. See the store gates |
 
 **Open.**
 
