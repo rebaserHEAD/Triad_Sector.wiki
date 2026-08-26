@@ -90,6 +90,22 @@ The direction of the default is the important part, and it inverts the current s
 
 > **Important:** stripping is not free of consequence, it is just a smaller consequence. A stripped field comes back at its default. The manifest is what separates "regenerates harmlessly" from "the player will notice", and reviewing it is a content decision, not a mechanical one.
 
+### What the port actually changed
+
+The layer landed on 2026-08-26. Five things differ from the implementation it was taken from, and each is a correction rather than a preference.
+
+The probe asks the shared classifier instead of matching a single exception. Under the old single-door check, engine 287's second door fell through to "some other failure", which means leave the field alone, which means the map serializer chokes on it and the store fails. That is the whole reason the audit's control exists.
+
+**Restore degrades to a counted, named skip.** Not a silent `continue`, which is what the reference did and what makes rename drift invisible, and not a throw, which would lose the ship. A ship that comes back with one machine's stock missing beats a ship that will not come back, so every failure below the whole-grid level is recorded and the retrieve proceeds. The count is the alert.
+
+Type resolution no longer trusts an assembly-qualified name alone. That name embeds an assembly version, and ours moves whenever the engine pin does, so a miss falls back to matching the bare full name across loaded assemblies. It also stopped dereferencing a null type, which was a crash on the restore path rather than a skip.
+
+The capture ledger carries its sorted key set and hashes it, which is what fills `captured_key_hash` on the revision row. Without it the second drift class has a column and no value.
+
+The reflective type tag is a **persisted format string**. It names the drydock now rather than the fork it came from, and changing it again invalidates every revision written before the change, so it moves only behind a format version bump with a ladder step to migrate the old spelling.
+
+> **Note:** one piece is load-bearing and easy to mistake for scaffolding. The probe runs with a context supplying a no-op `EntityUid` writer, because the map serializer has one and the bare serialization manager does not. Without it every field that reaches an entity reference reads as unserializable, and the layer strips state the serializer round-trips perfectly well.
+
 ## Two shapes of sidecar
 
 Both shapes ride on the entity itself, which is what makes them work: the serializer preserves a component alongside its own entity, so no separate identity correlation is needed. On load, each entity already carries its own state. In both shapes the component's presence is the marker, and it is consumed once and removed, so no lifestage guard is needed.
