@@ -133,6 +133,7 @@ Only the persisted shape lands early, because schema is the expensive part to re
 | **Whether a ship is lost is a human call, never a programmatic one** | the same shape as the tamper-protection workflow this fork already runs: the system records, an administrator adjudicates, the decision is audited |
 | **A row is never returned to retrievable automatically**, including on the death of its grid | when the system cannot tell what happened, the safe answer is to wait for a person rather than hand out a second copy |
 | **A restore abandons the previous deed and mints a fresh one against the ship id** | the old deed was abandoned when its grid died; the restore should not have to find it, and losing a card must never cost somebody their ship |
+| **Stored ships are never reaped automatically** (2026-08-25) | deletion is an administrator's action through the tooling, never a rule; database cleanup, if ever needed, is a deliberate later operation. Same failure direction as the rest of the page |
 
 **Open.**
 
@@ -169,6 +170,14 @@ Retrieve moves a row to `CheckedOut`. A successful store moves it back to `Store
 The important property is the failure direction. When the system cannot tell what happened, the row stays `CheckedOut`, the ship stays unretrievable, and a human decides. Nothing silently hands a second copy to anybody, and nothing silently writes a ship off.
 
 That has a real cost worth stating: **every legitimate loss becomes an administrative decision.** In a fork where ships are shot at, the volume of those decisions is a live question, and it is a staffing question rather than a technical one.
+
+### Stored ships are never reaped
+
+**No stored ship is ever deleted automatically** (decided 2026-08-25). A player who stops playing leaves a hull row, its keep-N blobs and its indefinite manifests in the drydock for as long as the database exists. The only path out is an administrator deleting the record through the tooling, and the storage cost of "forever" is bounded by keep-N on the blobs and measured on the manifests. If the database ever needs cleaning up, that is a deliberate later operation with a human behind it, not a rule the system enforces on its own. This is the same failure direction as everything else on this page: when in doubt, keep.
+
+Two consequences follow. The offline-owner reaper that collects abandoned *live* grids during a round never interacts with the drydock at all, which also closes the question of how a transfer interacts with it: a transfer happens only while a ship is stored, and a row is invisible to anything that reaps grids. And a permanent ban leaves the ship exactly where it is, unretrievable only because its owner cannot connect; the hull's history is the point of keeping it.
+
+**Proposed, not decided: account erasure.** The audit timeline outlives ship deletion by design and carries actor and subject user ids. Deleting a ship record on an erasure request correctly removes revisions and manifests, but the audit rows naming that person remain. The proposal is to scrub the user id columns on those rows to a tombstone value rather than delete the rows, so the hull's timeline stays intact for its next owner while the person is gone from it. No schema change is needed, since the actor column already admits a null for the system.
 
 > **Important:** this state model is also the only thing standing between the design and an item duplication loop. See the landmine below.
 

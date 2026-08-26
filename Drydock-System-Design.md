@@ -162,7 +162,7 @@ The privacy question does not disappear, it moves. The proposal is to split it b
 
 ### Still to settle
 
-- **How does transfer interact with the offline-owner reaper?** Handing a ship to an offline player should not make it immediately eligible for collection.
+- ~~How does transfer interact with the offline-owner reaper?~~ Closed 2026-08-25: it does not. Transfer happens only while a ship is stored, and a database row is invisible to anything that reaps live grids. Stored ships are never reaped at all; see [Drydock Durability Design](Drydock-Durability-Design).
 - ~~Is the player-facing history view scoped to tenure, or is there none?~~ Decided 2026-08-25: none at launch.
 - ~~What is written down?~~ Decided 2026-08-25: transfers land in the drydock's own clean audit table, alongside restores, deletions and adjudications.
 
