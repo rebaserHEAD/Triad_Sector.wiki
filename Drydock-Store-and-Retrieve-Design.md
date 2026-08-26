@@ -184,6 +184,20 @@ Two checks came back clean. The engine it was written against is itself a fork, 
 
 **The second ported file hit it too, and silently.** The serializability audit test compiled clean at `287.0.0` and ran green while reporting zero gaps against a known-nonzero control, because the engine's write dispatch now throws the no-coverage failure through two doors and the test matched only one. The behavioural half of drift does not show up as a compile error, which is why every ported oracle needs a control it must trip. Details on [Drydock State Fidelity Design](Drydock-State-Fidelity-Design); the ported probe inherits the same fix.
 
+### What the store port actually changed
+
+The store path landed on 2026-08-26. Three deltas from the reference, plus one bug the tooling caught.
+
+**The protective `try` opens before the first mutation that has to be undone**, rather than after the whole preparation. This is the unprotected-store-window landmine, now closed. Every preparation step clears a live field or removes a live component, so under the old arrangement a throw anywhere in preparation escaped with the ship left blanked and nothing to put it back. There is no useful work between the gates and the `try`, so nothing is lost by opening it early.
+
+**Identity lives on a drydock-owned grid component**, not as a field added to another fork's deed component. Two reasons, and the second is the real one. A field on an upstream component conflicts on every pull from that fork. And a deed is a card: it can be dropped, destroyed or reissued, while identity has to outlive all three. The restore path explicitly mints a fresh deed against an existing ship id, which is only coherent if the id was never the deed's to hold in the first place.
+
+**The in-memory active-ship registry is gone.** The reference needed it because two tables gave it nowhere else to record that a ship was out flying; the `state` column does that job durably, and unlike a process-local dictionary it survives a restart. That closes the sequential double-retrieve properly rather than for as long as the process lives.
+
+> **Open, and it belongs to the retrieve port.** The registry also closed the *concurrent* window, two retrieves racing before either records anything. The state column only closes that if the transition is a conditional update, `set checked out where state is stored`, rather than the read-then-write the current helper does. On SQLite the difference does not show; on Postgres at read-committed, both transactions can read `Stored`. Retrieve must not be written against the current shape.
+
+**The gate caught a real bug in the commit that introduced it.** `Guid` has no engine serializer, so the identity field, typed as one, would have been dropped silently on every store: not refused, not logged, just absent, and a retrieved ship would come back with no identity at all. That is the one piece of state nothing else on the grid can reconstruct. It persists as text under a pinned key now. The general rule this leaves behind is worth stating plainly: **no `Guid` data field, anywhere in this system.**
+
 ## Verification status
 
 **Measured, on this fork, 2026-08-19 against `feat/triad-drydock-system` @ `0ce709055a`.** The dependency inventory, each entry resolved by symbol search. The presence of both engine serialization entry points and their overload shapes. The engine pin difference and the content of the three custom engine commits. The absence of any caller for the stored-ship delete path.
