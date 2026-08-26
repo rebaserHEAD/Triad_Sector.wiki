@@ -26,14 +26,42 @@ The common root is that a baseline-plus-delta model over prototypes cannot survi
 
 ## The storage model
 
-A stored ship is two rows and a blob, not a file.
+A stored ship is a hull row, a history of revisions, a prunable set of blobs, and a timeline. Not a file.
 
-| Table | Holds | Key |
-|---|---|---|
-| `ship_storage` | the hot index: identity, owner, name, vessel prototype, prototype fingerprint, engine format version, checksum, size, current revision, timestamps | `ship_guid` |
-| `ship_storage_blob` | one cold revision: the compressed document and the checksum of its uncompressed form | `ship_guid` plus `revision` |
+The schema was re-litigated and locked 2026-08-25, because a persisted schema is the one artifact that cannot be cheaply changed after ships exist. The reference implementation's two tables had three structural problems that compounded with every decision since: per-revision facts (fingerprint, format, checksum, size) lived on the ship row where only the current one survived, a revision could not exist without its blob so nothing could outlive pruning, and the fingerprint index answered no query anyone asks. The locked shape below fixes all three and gives every decision on this page a column.
 
-Blobs cascade-delete with their parent row. Both tables are indexed on the columns that get queried: owner, and prototype fingerprint.
+**`drydock_ship`**, one row per hull, never pruned: identity, ownership, authority.
+
+| Column | Notes |
+|---|---|
+| `ship_guid` PK | the ship id, also stamped on the grid-side deed |
+| `owner_user_id` FK → `player` | authoritative owner; a transfer is one update here plus an audit row |
+| `ship_name`, `vessel_proto`, `size_class` | display cache for the stored-ship list, refreshed at store; `vessel_proto` is informational and not load-bearing under drift |
+| `state` | `Stored` / `CheckedOut` / `Held`. `Held` is an admin freeze pending adjudication: refuses retrieve without any machine deciding anything |
+| `state_changed_at`, `checked_out_round_id` FK → `round`, nullable | "checked out in round N and never came back" is the adjudication question, answerable from one row |
+| `investigating`, `admin_notes` | a flag and free text for the admin tooling, independent of state |
+| `current_revision` | pointer into the revision table |
+| `created_at`, `updated_at` | |
+
+**`drydock_revision`**, one row per revision, kept indefinitely. This *is* the hull's history.
+
+| Column | Notes |
+|---|---|
+| (`ship_guid`, `revision`) PK, cascade from ship | manifests die with the ship record, per decision |
+| `kind` | `PlayerStore` / `SystemRebake` / `LegacyImport`; the import value exists from day one because enum values persist |
+| `derived_from_revision` nullable, `rebake_version` | provenance for the re-bake ladder |
+| `actor_user_id` FK → `player`, nullable | who stored it; null for the system. Owners change, so this is what makes a year-old history read correctly |
+| `created_round_id` FK → `round`, `created_at` | |
+| `engine_format_ver`, `drydock_format_ver` | the engine's document format and ours, so the ladder can migrate both |
+| `proto_fingerprint`, `captured_key_hash` | both drift classes, per revision |
+| `checksum`, `size_bytes` | over the uncompressed document |
+| `manifest` | JSONB on Postgres with a GIN index applied by migration SQL, TEXT on SQLite. What the drift sweep and the admin diff query |
+
+**`drydock_blob`**: (`ship_guid`, `revision`) PK, FK → revision with cascade, `blob` as bytea with `STORAGE EXTERNAL`. Pruned keep-last-N under the floor rule. Nothing else lives here.
+
+**`drydock_audit`**, the timeline: `id`, `ship_guid` with no foreign key because audit outlives deletion, `ship_name` snapshot, `action` (`Store` / `Retrieve` / `Restore` / `Transfer` / `Delete` / `Rebake` / `Hold` / `Release`), `actor_user_id`, `subject_user_id` (transfer recipient, restore beneficiary), `revision` nullable, `round_id`, `reason`, `created_at`. Indexed on (`ship_guid`, `created_at`) and on actor. Store and retrieve are logged here too, which is what makes it a timeline rather than an exceptions log, and a transfer row in the same series is what lets a diff crossing a change of hands say so.
+
+> **Note:** two costs stated up front. Indefinite manifests are not free: a large ship stored twice a round produces tens of kilobytes of manifest per round, which is gigabytes across a fleet over a year. The decision stands, and the roster sweep measures real manifest sizes before launch so the slope is known. And JSONB is a provider split: SQLite dev servers get a text column and full scans for the sweep, fine for dev and wrong to forget.
 
 Four properties of that shape carry most of the design.
 
@@ -100,6 +128,7 @@ Two edges, decided the same day: with **several consoles split across fragments*
 | **Forensic manifests are kept indefinitely, scoped to the hull** (2026-08-25) | Deleted when the ship record is deleted through admin tooling, which already exists as a home for deletion. Maximum forensic reach under the simplest rule |
 | **No player-facing history view at launch** (2026-08-25) | Players see their stored-ship list only. Tenure scoping is already designed if a view is added later, so nothing is foreclosed |
 | **The drydock audit trail starts clean** (2026-08-25) | A new table shaped around drydock events. The tamper tables model a signature verdict and retire in phase 5; reusing them would tie the new system to the schema being removed |
+| **The schema is the four `drydock_*` tables in the storage model, locked** (2026-08-25) | Revision metadata is split from the prunable blob so history outlives pruning; per-revision facts live per revision; `Held` exists as a third state; store and retrieve are logged to the timeline. A persisted schema is the one artifact that cannot be changed cheaply once ships exist |
 
 **Open.**
 

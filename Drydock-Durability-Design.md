@@ -110,7 +110,7 @@ Everything above heals *content* drift. The channel that will actually hurt is *
 
 ### What this costs up front
 
-Only the persisted shape lands early, because schema is the expensive part to retrofit: the revision kind and provenance columns, and manifest rows queryable per revision, in the phase 1 model classes and carried into the phase 2 migration on [Ship Save Retirement Design](Ship-Save-Retirement-Design), plus the post-mapping comparison rule wherever the compare lands. The maintenance system itself comes later without schema pain: tier 1 mid-branch once store exists, tier 2 after retrieve is solid, since it is orchestration over both pipelines and nothing more.
+Only the persisted shape lands early, because schema is the expensive part to retrofit. The schema itself is now locked in full on [Drydock System Design](Drydock-System-Design): the revision kind and provenance columns, both format versions, both drift hashes, and the manifest all live on the persistent revision row, in the phase 1 model classes and carried into the phase 2 migration on [Ship Save Retirement Design](Ship-Save-Retirement-Design). The post-mapping comparison rule lands wherever the compare does. The maintenance system itself comes later without schema pain: tier 1 mid-branch once store exists, tier 2 after retrieve is solid, since it is orchestration over both pipelines and nothing more.
 
 ## Decisions
 
