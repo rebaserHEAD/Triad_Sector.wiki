@@ -1,5 +1,5 @@
-**Status:** published
-**Verified:** 2026-08-27 against `feat/triad-market-data-system` @ `864b0ad062`; per-claim stamps in Verification status
+**Status:** discussion
+**Verified:** 2026-08-27 against `feat/triad-market-data-system` @ `0031e9cefc`; per-claim stamps in Verification status
 **Scope:** the tables, indexes, write path, retention, and in-game query surface for market data. What gets captured and why is on [Market Data System Design](Market-Data-System-Design). Grafana dashboard design is out of scope until the datasource question is settled.
 
 Six tables, one queue, one in-memory projection. This page is the shape of the storage and the contract other systems read it through.
@@ -63,7 +63,9 @@ The pricing corpus, and the only table anything downstream learns from.
 
 Lines form a tree, and two invariants govern reading them.
 
-**Only root lines sum to the payout.** `GetPriceWithVendingDiscount` recurses into `ContainerManagerComponent` and returns one number, and the pallet enumeration uses `_lookup.GetEntitiesIntersecting`, which cannot see inside a container. Left alone, a crate of forty steel sheets records as one line reading `CrateGeneric = 1200`, which teaches a pricing model what a crate is worth and nothing about steel. Capturing the contents as child lines fixes that, and summing every line would then double-count. Grafana sums roots; the rollup reads leaves.
+**Every line carries only its own value, and all lines of a transaction sum to its gross.** `GetPriceWithVendingDiscount` recurses into `ContainerManagerComponent` and returns one number, and the pallet enumeration uses `_lookup.GetEntitiesIntersecting`, which cannot see inside a container. Left alone, a crate of forty steel sheets records as one line reading `CrateGeneric = 1200`, which teaches a pricing model what a crate is worth and nothing about steel. The collector reports each node's own contribution, so the crate line is the shell and each sheet is its own line. There is no subset to filter on and nothing to double-count: `SUM(line_total)` over a transaction is its gross.
+
+> **Important:** this page previously claimed roots alone summed to the payout and children were breakdown on top of it. The end-to-end sale test refuted that on its first run, measuring 55,000 in roots against a 64,900 payout, because it is not what the collector produces. The code is right and the earlier claim was wrong. **The correction is not yet applied in code**: `MarketRecord.RootLineTotal` still carries the old name, and the invariant comments in `Model.Market.cs`, `MarketRecord.cs`, `MarketRecordTreeTest` and `MarketDataStoreTest` still state the old model. See the ignored test on the branch for the full list.
 
 **A refused transaction writes a header and no lines.** Nothing changed hands, so there is nothing to price. That invariant is what lets the pricing index stay unfiltered: it cannot contain a failed sale by construction. Demand analysis reads headers.
 
