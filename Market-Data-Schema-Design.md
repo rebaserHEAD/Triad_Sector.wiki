@@ -1,5 +1,5 @@
 **Status:** discussion
-**Verified:** 2026-08-27 against `feat/triad-market-data-system` @ `87d5e01467`; per-claim stamps in Verification status
+**Verified:** 2026-08-27 against `feat/triad-market-data-system` @ `3aa9eb7d50`; per-claim stamps in Verification status
 **Scope:** the tables, indexes, write path, retention, and in-game query surface for market data. What gets captured and why is on [Market Data System Design](Market-Data-System-Design). Grafana dashboard design is out of scope until the datasource question is settled.
 
 Six tables, one queue, one in-memory projection. This page is the shape of the storage and the contract other systems read it through.
@@ -54,11 +54,20 @@ The pricing corpus, and the only table anything downstream learns from.
 |---|---|
 | `id` PK, `transaction_id` FK | |
 | `occurred_at` | denormalized from the header on purpose |
+| `parent_line_id` | nullable, loose self-reference; the containing line for an item priced inside a container |
 | `entity_proto` | text |
 | `direction` | `Sale` / `Purchase`; sell-side and buy-side must not average together |
 | `quantity`, `unit_price`, `line_total` | |
 | `multiplier` | the per-entity market modifier that applied |
 | `price_source` | `Static` / `Stack` / `Mob` / `Drifting` / `Material` / `Solution` / `VendOverride` / `Fallback` |
+
+Lines form a tree, and two invariants govern reading them.
+
+**Only root lines sum to the payout.** `GetPriceWithVendingDiscount` recurses into `ContainerManagerComponent` and returns one number, and the pallet enumeration uses `_lookup.GetEntitiesIntersecting`, which cannot see inside a container. Left alone, a crate of forty steel sheets records as one line reading `CrateGeneric = 1200`, which teaches a pricing model what a crate is worth and nothing about steel. Capturing the contents as child lines fixes that, and summing every line would then double-count. Grafana sums roots; the rollup reads leaves.
+
+**A refused transaction writes a header and no lines.** Nothing changed hands, so there is nothing to price. That invariant is what lets the pricing index stay unfiltered: it cannot contain a failed sale by construction. Demand analysis reads headers.
+
+`parent_line_id` is a loose reference rather than a self foreign key, following the same reasoning as the shipyard audit's key reference: it avoids a second cascade path into a table the transaction cascade already clears, and nothing ever deletes an individual line.
 
 `price_source` says which knob produced a number. Without it you know an item sold for 400 and not which component to edit. `Fallback` exists specifically because `VendingMachineSystem.AuthorizedVend` contains `if (price == 0) price = 20;`, and any model trained on that reads 20 as a real signal.
 
@@ -179,6 +188,7 @@ The write queue already holds every transaction on its way out. Feeding it into 
 | `round_time` not stored, derived from `round` | locked |
 | Character name lives on the participant table | locked |
 | Loadout spawns get a header and no lines | locked |
+| Container contents captured as child lines, via a collector overload on `PricingSystem` | locked |
 | `triad.market.retention_days` default | open |
 | Whether the rollup runs at round end or on a cron | open |
 
@@ -192,6 +202,8 @@ The write queue already holds every transaction on its way out. Feeding it into 
 
 **Indexing low-cardinality columns**, per the section above.
 
+**Re-walking containers ourselves to get leaf prices.** Calling `GetPriceWithVendingDiscount(child, grid, includeContents: false)` per child would reach leaf items without touching an upstream file, but it re-raises `PriceCalculationEvent` once per child on top of the recursion that already happened. A collector overload on `PricingSystem` gets the same detail in the single traversal that runs anyway. There is precedent for the shape: Frontier already added a predicate variant of `GetPrice` immediately below the one the sell path uses. The cost is a `// Triad:` marked method in a file we already diverge in.
+
 ## Verification status
 
 **Measured, on this repo, 2026-08-27 against `feat/triad-market-data-system` @ `87d5e01467`.** The `AdminLogManager` queue design and all four of its cvar defaults. `ModelPostgres.cs` as the established seam for provider-specific column types and index methods. `AdminLogSystem.Shutdown` not awaiting its task. `SetProfile` writing the whole profile through `SaveCharacterSlotAsync` on every balance change. The `ev.Handled` short-circuit and container recursion in `PricingSystem.GetPrice`. The `price == 0` fallback constant in `VendingMachineSystem`. The `triad.` cvar prefix convention.
@@ -200,7 +212,9 @@ The write queue already holds every transaction on its way out. Feeding it into 
 
 **Estimated.** Everything downstream of row volume, including whether retention needs to be aggressive. See the estimate caveat on [Market Data System Design](Market-Data-System-Design).
 
-**Not attempted.** Any measurement against a live round, because nothing is built.
+**Built and migrated, 2026-08-27 at `3aa9eb7d50`.** All six tables exist in `Content.Server.Database/Model.Market.cs`, wired into `Model.cs`, with migrations generated for both providers and both snapshots updated in the same change. The project builds with zero errors. Verified in the generated Postgres migration: `jsonb` on `calc`, `Npgsql:IndexMethod` of `BRIN` on both `occurred_at` indexes, `Npgsql:IndexInclude` of `unit_price` and `quantity` on the pricing index, and `filter: "actor_user_id IS NOT NULL"` on the actor index. Verified in the SQLite migration: enum columns as `TEXT`, amounts as `INTEGER`, `DateOnly` mapping cleanly.
+
+**Not attempted.** Any measurement against a live round, because nothing writes to these tables yet. The migrations have been generated but not applied to a database.
 
 ## Open questions
 
@@ -216,6 +230,8 @@ The write queue already holds every transaction on its way out. Feeding it into 
 **`ModelPostgres.cs` is upstream's** and gains Postgres-only index declarations. Small surface, but a merge conflict point.
 
 **`IServerDbManager` is not touched.** Queries go through `RunTriadDbCommand`, the seam the drydock already established for exactly this reason: feature-owned stores that make no sense in core, kept out of upstream files so a pull conflicts on nothing.
+
+**`PricingSystem` gains a collector overload.** Reaching leaf prices inside containers needs the recursion that already runs to report each entity's own contribution rather than only the sum. That is a `// Triad:` marked addition to `Content.Server/Cargo/Systems/PricingSystem.cs`, a file Frontier and Mono both already edit.
 
 **`AdminLogManager` is not touched.** Its design is copied, not extended. Sharing a queue would couple market data's retention and drop policy to admin logging's, and the two have different tolerances for loss.
 
