@@ -223,7 +223,9 @@ The write queue already holds every transaction on its way out. Feeding it into 
 
 **Found by testing, and fixed.** A steel sheet carries a `SolutionContainerManager`, and solutions are entities held in containers, so the pricing recursion reaches a sheet's own steel solution and the collector emits a node for it. Both price paths recurse identically so no total was ever wrong, but capture would have filled the corpus with solution entities. Sale capture now drops nodes worth nothing and re-parents their children onto the nearest kept ancestor.
 
-**Still not attempted.** Anything against prod or a live round. No migration has been applied to `triad_db`, no server has run with capture on, and the per-site capture calls outside the pallet sale are verified by the compiler rather than by watching a row land. `triad.market.enabled` defaults to false, so the first real data comes from switching it on.
+**Run on a real server against real Postgres, 2026-08-27.** The migration applies to `ss14_triad` on PostgreSQL 16 at boot with no errors, and all six tables exist. The provider-specific declarations are live rather than merely generated: `jsonb` on `calc`, BRIN on both `occurred_at` indexes, the `actor_user_id IS NOT NULL` partial index, enums as `text` and amounts as `bigint`. With `triad.market.enabled=true` and a round running, the sector sampler wrote five accounts through the real queue and writer, twice, on timestamps 60.0s apart, with balances accruing exactly as `IncreasePerSecond` predicts. Ticking income produced zero transaction rows over the same window, which is the suppression working rather than an absence of activity. No market errors or warnings in the run.
+
+**Still not attempted.** Anything against prod, or any round with players in it. The capture sites outside the pallet sale (player bank, store, ATM, shipyard) still rest on the compiler and the integration tests rather than on a row landing on a running server, because each one needs a connected client to drive it. The pallet sale is covered end to end by `PalletSaleCaptureTest`, but against the pooled SQLite database rather than Postgres.
 
 ## Open questions
 
