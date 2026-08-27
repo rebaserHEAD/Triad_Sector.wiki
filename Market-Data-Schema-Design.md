@@ -1,0 +1,225 @@
+**Status:** discussion
+**Verified:** 2026-08-27 against `feat/triad-market-data-system` @ `87d5e01467`; per-claim stamps in Verification status
+**Scope:** the tables, indexes, write path, retention, and in-game query surface for market data. What gets captured and why is on [Market Data System Design](Market-Data-System-Design). Grafana dashboard design is out of scope until the datasource question is settled.
+
+Six tables, one queue, one in-memory projection. This page is the shape of the storage and the contract other systems read it through.
+
+> **Read [Market Data System Design](Market-Data-System-Design) first.** It carries the capture surface, the currency roster, and the decisions this schema implements.
+
+## The whole idea
+
+Write raw transactions append-only through a bounded queue that never blocks the game thread, the same way `AdminLogManager` already does. Roll them into a small per-prototype daily statistic. Load that statistic once at round start into a frozen dictionary, and let systems read it synchronously without ever seeing a database.
+
+## Why the write shape and the read shape differ
+
+They are different problems and one table cannot serve both. Writes are high-frequency, append-only, and must never stall a tick. Reads are point lookups on a prototype id, from code that cannot await, at a rate that would melt any query path. So raw rows optimise for cheap appends, the rollup optimises for a small load, and nothing in the game reads the raw tables at all.
+
+## The tables
+
+### `market_transaction`
+
+One row per money-moving act. The header.
+
+| Column | Notes |
+|---|---|
+| `id` PK | |
+| `round_id` FK → `round`, nullable | nullable because pre-round rows exist before a round does |
+| `occurred_at` | UTC |
+| `kind` | text, one of the 20 capture kinds |
+| `ledger_entry_type` | text, nullable; the existing `LedgerEntryType` name, so rows join to the sector ledger |
+| `actor_user_id` FK → `player`, nullable | null for machine-driven income |
+| `currency` | text, the `CurrencyPrototype` id |
+| `rail` | `Bank` / `Cash` / `StoreBalance` / `CashSlot` / `Mixed` / `Voucher` / `None` |
+| `gross`, `tax`, `net` | `long`, minor units |
+| `list_price` | `long`, nullable; what it would have cost undiscounted |
+| `succeeded` | a refused purchase is demand data, not an error |
+| `fail_reason` | text, nullable |
+| `location_name`, `console_proto`, `market_mod` | see Location on the system design page |
+| `ship_guid` | nullable, links a transaction to a drydock hull |
+| `calc` | the payout trace, populated only where the arithmetic is non-trivial |
+
+`list_price` exists because price paid is not price of thing. Vouchers buy ships at zero and Ironman players pay nothing at vendors, so a single amount column poisons "what is a hull worth" with every voucher redemption.
+
+### `market_transaction_split`
+
+Who got paid out of one transaction: `transaction_id`, `account`, `entry_type`, `amount`, primary key on all but the amount.
+
+One pallet sale fires up to eight `TrySectorDeposit` and `TrySectorWithdraw` calls. Recording those as separate headers would produce nine unrelated rows for one sale and destroy the link from a tax back to the sale that produced it, which is precisely what the existing in-memory ledger cannot answer.
+
+### `market_transaction_line`
+
+The pricing corpus, and the only table anything downstream learns from.
+
+| Column | Notes |
+|---|---|
+| `id` PK, `transaction_id` FK | |
+| `occurred_at` | denormalized from the header on purpose |
+| `entity_proto` | text |
+| `direction` | `Sale` / `Purchase`; sell-side and buy-side must not average together |
+| `quantity`, `unit_price`, `line_total` | |
+| `multiplier` | the per-entity market modifier that applied |
+| `price_source` | `Static` / `Stack` / `Mob` / `Drifting` / `Material` / `Solution` / `VendOverride` / `Fallback` |
+
+`price_source` says which knob produced a number. Without it you know an item sold for 400 and not which component to edit. `Fallback` exists specifically because `VendingMachineSystem.AuthorizedVend` contains `if (price == 0) price = 20;`, and any model trained on that reads 20 as a real signal.
+
+### `market_price_stat`
+
+The rollup, permanent, and the only table the game loads.
+
+Primary key `(entity_proto, currency, direction, day)`, holding `trade_count`, `units`, `total_value`, `min_unit`, `max_unit`.
+
+### `market_round_participant`
+
+`round_id`, `user_id`, `character_name`. A player transacts many times per round under one character; storing the name per transaction repeats a string thousands of times to say something true once. It also supplies the per-capita denominator.
+
+### `sector_account_sample`
+
+`round_id`, `sampled_at`, `account`, `balance`. Replaces tick income as transaction rows.
+
+## Indexes
+
+Driven by queries we know will run, not by what looks tidy.
+
+| Table | Index | Serves |
+|---|---|---|
+| transaction | BRIN on `occurred_at` | every Grafana range scan |
+| transaction | `(round_id)` | per-round totals |
+| transaction | `(kind, occurred_at DESC)` | breakdown by kind |
+| transaction | `(actor_user_id, occurred_at DESC)`, partial on not null | per-player history |
+| split | `(transaction_id)` | one sale's tax breakdown |
+| line | `(transaction_id)` | one transaction's items |
+| line | `(entity_proto, direction, occurred_at DESC)` including `unit_price` and `quantity`, partial where `succeeded` | the rollup, and every pricing question |
+| stat | primary key only | |
+
+BRIN rather than BTREE on `occurred_at` because the table is append-only in timestamp order, which is the case BRIN exists for. On tens of millions of rows that is kilobytes of index against hundreds of megabytes, and nothing ever does a point lookup on a timestamp here.
+
+The pricing index is covering and partial: covering so the rollup never touches the heap, partial so refused transactions stay out of it. A refused purchase must never feed a price average, and it still sits in the table for demand analysis.
+
+> **Important:** BRIN and covering indexes are Postgres-only. They are declared in `Content.Server.Database/ModelPostgres.cs`, which already carries a GIN index and check constraints for exactly this reason. SQLite gets plain BTREE and only ever sees test data.
+
+Nothing is indexed on `succeeded`, `currency`, or `rail` alone. All three have a handful of distinct values and none will beat a sequential scan without a leading column.
+
+## The write path
+
+`AdminLogManager` already solves this exact problem in this repo: high-frequency game-thread events into this Postgres, at production volume. The shape is copied rather than reinvented.
+
+| Piece | Admin logs | Ours |
+|---|---|---|
+| Queue | `ConcurrentQueue<AdminLog>` | `ConcurrentQueue<MarketTransaction>` |
+| Flush interval | `adminlogs.queue_send_delay_seconds`, 5 s | `triad.market.queue_send_delay_seconds` |
+| Flush trigger | `adminlogs.queue_max`, 5000 | `triad.market.queue_max` |
+| Pre-round queue | `adminlogs.pre_round_queue_max`, 5000 | `triad.market.pre_round_queue_max` |
+| Hard drop | `adminlogs.drop_threshold`, 20000 | `triad.market.drop_threshold` |
+| Observability | Prometheus gauges for depth, cap reached, dropped | same |
+| Persistence | `IServerDbManager` | `IServerDbManager.RunTriadDbCommand` |
+
+The pre-round queue is not optional. Rows created before a round has an id are held and stamped once it exists, and character spawn sits exactly on that boundary.
+
+Over the drop threshold, drop and increment a counter rather than stall the tick. For telemetry, dropping is correct, and a visible drop count is the honest version of it.
+
+### One part of the admin log pattern not to copy
+
+`AdminLogSystem.Shutdown()` calls `_adminLogs.Shutdown()` without awaiting the `Task` it returns, from inside a `void` override. The final flush is fire-and-forget and can lose to process exit. The deploy pipeline restarts at round end, so that is systematic loss of the end-of-round selling rush, not random loss. We drain on `RoundRestartCleanupEvent`, where there is still a live tick, and treat shutdown as a backstop.
+
+### Write load, in proportion
+
+Every bank transaction today writes an entire character profile, jobs, antag preferences, traits, loadouts and all, through `SaveCharacterSlotAsync`. One batched append-only row is materially cheaper than what already happens per transaction. The queue exists to protect the tick, not to protect the database.
+
+## Retention
+
+Raw transactions, splits, and lines live for `triad.market.retention_days`. `market_price_stat` is permanent and tiny.
+
+This is the optimisation that makes the rest affordable. Text enum names and a covering index are comfortable across a season of data and uncomfortable across a year, and the rollup means nothing is lost when raw rows age out.
+
+## The in-game query surface
+
+No consumer can await, so nothing in the game touches the database. Systems read a projection.
+
+```csharp
+// Server-only. Nothing here is async, by design.
+public sealed class MarketDataSystem : EntitySystem
+{
+    public bool IsReady { get; private set; }
+
+    // Point lookup. FrozenDictionary, struct key, struct result: no allocation.
+    public bool TryGetStat(MarketKey key, out MarketPriceStat stat);
+
+    // For scans. Enumerating this per tick is wrong.
+    public IReadOnlyDictionary<MarketKey, MarketPriceStat> Snapshot { get; }
+}
+```
+
+Five rules make misuse structurally hard:
+
+1. **No async method on the public surface.** `MarketDataStore` holds every query and is reachable only from `MarketDataSystem`. What cannot be awaited will not be awaited in a tick two years from now.
+2. **`TryGetStat` returns false when not ready, never zeros.** A not-loaded stat returning zero lets a naive caller compute a unit price of zero and sell something for nothing. False forces the caller to state its fallback.
+3. **Struct in, struct out.** This may run per entity inside the pallet sell loop.
+4. **The projection is immutable and swapped whole**, built off-thread and published on the game thread by polling the load task in `Update`.
+5. **Server-only, not shared.** Clients already receive prices through bound user interface state.
+
+### The buffer is also the cache
+
+The write queue already holds every transaction on its way out. Feeding it into a per-prototype accumulator costs one pass over data already in hand and makes the system reactive within a round, so a player dumping ten thousand units of steel moves the price before the round ends. `TryGetStat` returns snapshot merged with live delta.
+
+### Pricing plugs into the event that already exists
+
+`PricingSystem.GetPrice` sets `ev.Price = 0`, raises `PriceCalculationEvent`, returns early if `ev.Handled`, and otherwise adds materials, solutions, stack, and static price on top. A market-informed provider sets `Price` and `Handled`, and every existing caller keeps calling `_pricing.GetPrice` unchanged.
+
+`GetPrice` already recurses into containers, so pricing a crate walks its contents today. Line capture rides a walk that happens regardless.
+
+> **Note:** historical queries such as "show me steel over 30 days" are real, are not hot-path, and live on `MarketDataStore` as async methods reachable only from admin commands. Keeping them off `MarketDataSystem` is what stops that surface growing an await.
+
+## Decisions
+
+| Decision | State |
+|---|---|
+| BRIN on `occurred_at`, Postgres-only | locked |
+| Covering, partial index for the pricing lookup | locked |
+| `calc` populated only for the six non-trivial payout sites | locked |
+| `round_time` not stored, derived from `round` | locked |
+| Character name lives on the participant table | locked |
+| Loadout spawns get a header and no lines | locked |
+| `triad.market.retention_days` default | open |
+| Whether the rollup runs at round end or on a cron | open |
+
+## Rejected
+
+**Storing `round_time` on every row.** Derivable from `occurred_at` against a tiny table, and a denormalization that can drift from its source. This is the opposite call to denormalizing `occurred_at` onto lines, deliberately: that one avoids joining the largest table in the schema, this one avoids storing a derivable value.
+
+**A `jsonb` column on both providers.** SQLite has none, and the integration tests run on SQLite. `calc` is `text` in the shared model with the Postgres type applied in `ModelPostgres.cs`.
+
+**Npgsql binary COPY for the flush.** Faster in principle. Plain EF `AddRange` with `SaveChangesAsync` already carries up to 5,000 admin log entities in production here, which is better evidence than a benchmark, and COPY would need a provider split for no measured gain.
+
+**Indexing low-cardinality columns**, per the section above.
+
+## Verification status
+
+**Measured, on this repo, 2026-08-27 against `feat/triad-market-data-system` @ `87d5e01467`.** The `AdminLogManager` queue design and all four of its cvar defaults. `ModelPostgres.cs` as the established seam for provider-specific column types and index methods. `AdminLogSystem.Shutdown` not awaiting its task. `SetProfile` writing the whole profile through `SaveCharacterSlotAsync` on every balance change. The `ev.Handled` short-circuit and container recursion in `PricingSystem.GetPrice`. The `price == 0` fallback constant in `VendingMachineSystem`. The `triad.` cvar prefix convention.
+
+**Reasoned, not measured.** That BRIN outperforms BTREE here, which follows from append-only timestamp ordering but has not been measured on our data. That the covering index removes heap access for the rollup. That a frozen dictionary of a few thousand entries is negligible memory.
+
+**Estimated.** Everything downstream of row volume, including whether retention needs to be aggressive. See the estimate caveat on [Market Data System Design](Market-Data-System-Design).
+
+**Not attempted.** Any measurement against a live round, because nothing is built.
+
+## Open questions
+
+1. What is the retention default, and does anything need raw rows beyond the rollup window?
+2. Does the live delta merge into `TryGetStat` on day one, or does v1 ship snapshot-only for determinism?
+3. Should `market_price_stat` be keyed by day or by round? Day is simpler; round matches how players experience the sector.
+4. Does the rollup need a per-location dimension, or is the aggregate enough for a first pricing model?
+
+## Upstream surface
+
+**`Content.Server.Database` is shared.** Six new tables and a migration land in a project every fork in the chain also migrates. Both providers in one change, or the snapshot desyncs and the next migration anyone writes is malformed.
+
+**`ModelPostgres.cs` is upstream's** and gains Postgres-only index declarations. Small surface, but a merge conflict point.
+
+**`IServerDbManager` is not touched.** Queries go through `RunTriadDbCommand`, the seam the drydock already established for exactly this reason: feature-owned stores that make no sense in core, kept out of upstream files so a pull conflicts on nothing.
+
+**`AdminLogManager` is not touched.** Its design is copied, not extended. Sharing a queue would couple market data's retention and drop policy to admin logging's, and the two have different tolerances for loss.
+
+## Related pages
+
+- [Market Data System Design](Market-Data-System-Design), what is captured, from where, and why
+- [Drydock System Design](Drydock-System-Design), the schema-locking precedent and the origin of `RunTriadDbCommand`
