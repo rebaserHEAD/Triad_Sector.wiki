@@ -1,5 +1,5 @@
-**Status:** discussion
-**Verified:** 2026-08-27 against `feat/triad-market-data-system` @ `0031e9cefc`; per-claim stamps in Verification status
+**Status:** published
+**Verified:** 2026-08-27 against `feat/triad-market-data-system` @ `c19e4db8f6`; per-claim stamps in Verification status
 **Scope:** the tables, indexes, write path, retention, and in-game query surface for market data. What gets captured and why is on [Market Data System Design](Market-Data-System-Design). Grafana dashboard design is out of scope until the datasource question is settled.
 
 Six tables, one queue, one in-memory projection. This page is the shape of the storage and the contract other systems read it through.
@@ -64,8 +64,6 @@ The pricing corpus, and the only table anything downstream learns from.
 Lines form a tree, and two invariants govern reading them.
 
 **Every line carries only its own value, and all lines of a transaction sum to its gross.** `GetPriceWithVendingDiscount` recurses into `ContainerManagerComponent` and returns one number, and the pallet enumeration uses `_lookup.GetEntitiesIntersecting`, which cannot see inside a container. Left alone, a crate of forty steel sheets records as one line reading `CrateGeneric = 1200`, which teaches a pricing model what a crate is worth and nothing about steel. The collector reports each node's own contribution, so the crate line is the shell and each sheet is its own line. There is no subset to filter on and nothing to double-count: `SUM(line_total)` over a transaction is its gross.
-
-> **Important:** this page previously claimed roots alone summed to the payout and children were breakdown on top of it. The end-to-end sale test refuted that on its first run, measuring 55,000 in roots against a 64,900 payout, because it is not what the collector produces. The code is right and the earlier claim was wrong. **The correction is not yet applied in code**: `MarketRecord.RootLineTotal` still carries the old name, and the invariant comments in `Model.Market.cs`, `MarketRecord.cs`, `MarketRecordTreeTest` and `MarketDataStoreTest` still state the old model. See the ignored test on the branch for the full list.
 
 **A refused transaction writes a header and no lines.** Nothing changed hands, so there is nothing to price. That invariant is what lets the pricing index stay unfiltered: it cannot contain a failed sale by construction. Demand analysis reads headers.
 
@@ -217,9 +215,11 @@ The write queue already holds every transaction on its way out. Feeding it into 
 
 **Built and migrated, 2026-08-27 at `3aa9eb7d50`.** All six tables exist in `Content.Server.Database/Model.Market.cs`, wired into `Model.cs`, with migrations generated for both providers and both snapshots updated in the same change. The project builds with zero errors. Verified in the generated Postgres migration: `jsonb` on `calc`, `Npgsql:IndexMethod` of `BRIN` on both `occurred_at` indexes, `Npgsql:IndexInclude` of `unit_price` and `quantity` on the pricing index, and `filter: "actor_user_id IS NOT NULL"` on the actor index. Verified in the SQLite migration: enum columns as `TEXT`, amounts as `INTEGER`, `DateOnly` mapping cleanly.
 
-**Implemented, 2026-08-27 at `f91c53c653`.** The queue, writer, manager, retention purge and every capture site named on [Market Data System Design](Market-Data-System-Design) are in the tree and build clean. Four unit tests over the line tree pass, covering the root-sum invariant, transaction-local indices, loose items, and split signing.
+**Implemented, 2026-08-27 at `f91c53c653`.** The queue, writer, manager, retention purge and every capture site named on [Market Data System Design](Market-Data-System-Design) are in the tree and build clean. Four unit tests over the line tree pass, covering the line-sum invariant, transaction-local indices, loose items, and split signing.
 
-**Exercised against a real database, 2026-08-27.** The migration applies cleanly to a fresh SQLite database and produces all six tables with the expected columns and the unique `(transaction_id, line_index)`. Five integration tests pass: a full transaction round-trips with its tree and splits, enums come back as names, minor units survive unscaled, a refused transaction writes a header and no lines, retention drops expired rows and keeps recent ones, and the collecting price path returns the same total as the plain one against a real crate with real contents.
+**Exercised against a real database, 2026-08-27.** The migration applies cleanly to a fresh SQLite database and produces all six tables with the expected columns and the unique `(transaction_id, line_index)`. Six integration tests pass: a full transaction round-trips with its tree and splits, enums come back as names, minor units survive unscaled, a refused transaction writes a header and no lines, retention drops expired rows and keeps recent ones, the collecting price path returns the same total as the plain one against a real crate with real contents, and a pallet sale runs end to end with a crate and an ore box on the pad, its container tree, tax splits and payout read back out of the database.
+
+**Corrected by testing, 2026-08-27 at `c19e4db8f6`.** The end-to-end sale test refuted the line model this page carried for four commits, measuring 55,000 in root lines against a 64,900 payout. The collector reports each node its own value, so roots alone were never going to reconcile against a payout. The code was right and the documentation was wrong, here and in four files. `MarketRecord.RootLineTotal` is now `LineTotal` and sums every line, the payout trace carries `lineTotalMinor`, and the invariant text in `Model.Market.cs`, `MarketRecord.cs`, `MarketRecordTreeTest` and `MarketDataStoreTest` says what the code does. The store test fixture claimed a gross of 20,000 against 27,000 of lines and now agrees with itself. The sale test is no longer ignored and passes.
 
 **Found by testing, and fixed.** A steel sheet carries a `SolutionContainerManager`, and solutions are entities held in containers, so the pricing recursion reaches a sheet's own steel solution and the collector emits a node for it. Both price paths recurse identically so no total was ever wrong, but capture would have filled the corpus with solution entities. Sale capture now drops nodes worth nothing and re-parents their children onto the nearest kept ancestor.
 
@@ -231,6 +231,7 @@ The write queue already holds every transaction on its way out. Feeding it into 
 2. Does the live delta merge into `TryGetStat` on day one, or does v1 ship snapshot-only for determinism?
 3. Should `market_price_stat` be keyed by day or by round? Day is simpler; round matches how players experience the sector.
 4. Does the rollup need a per-location dimension, or is the aggregate enough for a first pricing model?
+5. Why does `RaiseComponentEvent` not reach `CargoSystem`'s `CargoPalletSellMessage` subscription in the integration harness? It is the shape `StoreTests` uses successfully, and the appraise handler provably never fires. The sale test invokes `OnPalletSale` directly to get past it, which means nothing on that path proves the bus dispatch itself works.
 
 ## Upstream surface
 
