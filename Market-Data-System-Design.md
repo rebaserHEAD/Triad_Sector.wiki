@@ -1,5 +1,5 @@
-**Status:** discussion
-**Verified:** 2026-08-27 against `feat/triad-market-data-system` @ `87d5e01467`; per-claim stamps in Verification status
+**Status:** published
+**Verified:** 2026-08-27 against `feat/triad-market-data-system` @ `f91c53c653`; per-claim stamps in Verification status
 **Scope:** capturing every currency transaction on the server into the database, and the in-game surface other systems query it through. The table shapes, indexes, and write path are on [Market Data Schema Design](Market-Data-Schema-Design). Changing any existing price, tax rate, or payout is out of scope; this system observes the economy, it does not tune it.
 
 The economy in this fork remembers wallets and forgets everything else. Player balances persist across rounds in Postgres, but what anything traded for, how much of it moved, where, and at what modifier is gone the moment the round ends. This page proposes recording every currency transaction as a durable fact, so the sector can eventually price itself from what actually happened.
@@ -38,7 +38,7 @@ Nineteen sites, traced 2026-08-27. Every one is a capture point.
 | `TryBankWithdrawAllowDebt` | 0 | dead code |
 | `AddLedgerEntry` | 3, all inside `BankSystem.Sector.cs` | not applicable |
 
-The sector pair already takes a `LedgerEntryType`, so widening `AddLedgerEntry` to emit a full record captures all 21 sector sites without editing any of them. The player-bank pair does not, and the reason lives at the caller, so those four methods gain a `LedgerEntryType` parameter with a default. That is one signature change for 15 sites.
+The sector pair already takes a `LedgerEntryType`, so widening `AddLedgerEntry` to emit a full record captures all 21 sector sites without editing any of them. The player-bank pair does not, and the context lives at the caller, so those four methods gain an optional part-filled `MarketRecord`. The caller states its kind; the money and the actor are filled at the chokepoint where the balance actually changes. That is one signature change and 15 one-line call site edits. A caller passing nothing still produces a minimal row, because an unattributed movement is a movement and dropping it would make the totals wrong.
 
 Six sites carry payout arithmetic worth replaying rather than just recording:
 
@@ -93,7 +93,7 @@ Vending machines are the one surface where the hull question is still live, sinc
 | Currency and prototype stored as strings | locked | content adds currencies and prototypes without a migration |
 | Taxes are splits of one transaction, not separate transactions | locked | one pallet sale fires up to eight sector calls; recorded separately the link back to the sale is destroyed, which is the existing ledger's exact failure |
 | Tick income is a balance sample, not transactions | locked | 5 accounts at a 10 s interval (`AccountIncreaseInterval`) is 1,800 rows/hour, roughly 40 % of the corpus, and fully reconstructible from `IncreasePerSecond` |
-| Line items ship in v1 | locked, and the cheapest to veto | without lines there is no rollup, no projection, and no in-game consumer, leaving a Grafana-only feature |
+| Line items ship in v1 | locked, implemented | without lines there is no rollup, no projection, and no in-game consumer, leaving a Grafana-only feature |
 | Character creation is a recorded transaction | locked | `DefaultBalance` is 75,000 per character, minted from nothing at every spawn, and it dominates every inflow chart if omitted |
 | Retention window default | open | raw rows are bounded, `market_price_stat` is permanent; the number is unset |
 | Whether the rollup runs at round end or on a cron | open | round end is simplest and the deploy pipeline already restarts there |

@@ -1,5 +1,5 @@
-**Status:** discussion
-**Verified:** 2026-08-27 against `feat/triad-market-data-system` @ `3aa9eb7d50`; per-claim stamps in Verification status
+**Status:** published
+**Verified:** 2026-08-27 against `feat/triad-market-data-system` @ `f91c53c653`; per-claim stamps in Verification status
 **Scope:** the tables, indexes, write path, retention, and in-game query surface for market data. What gets captured and why is on [Market Data System Design](Market-Data-System-Design). Grafana dashboard design is out of scope until the datasource question is settled.
 
 Six tables, one queue, one in-memory projection. This page is the shape of the storage and the contract other systems read it through.
@@ -54,7 +54,7 @@ The pricing corpus, and the only table anything downstream learns from.
 |---|---|
 | `id` PK, `transaction_id` FK | |
 | `occurred_at` | denormalized from the header on purpose |
-| `parent_line_id` | nullable, loose self-reference; the containing line for an item priced inside a container |
+| `line_index`, `parent_line_index` | position within the transaction, and the containing line's position; null parent means a root |
 | `entity_proto` | text |
 | `direction` | `Sale` / `Purchase`; sell-side and buy-side must not average together |
 | `quantity`, `unit_price`, `line_total` | |
@@ -67,7 +67,7 @@ Lines form a tree, and two invariants govern reading them.
 
 **A refused transaction writes a header and no lines.** Nothing changed hands, so there is nothing to price. That invariant is what lets the pricing index stay unfiltered: it cannot contain a failed sale by construction. Demand analysis reads headers.
 
-`parent_line_id` is a loose reference rather than a self foreign key, following the same reasoning as the shipyard audit's key reference: it avoids a second cascade path into a table the transaction cascade already clears, and nothing ever deletes an individual line.
+The tree is expressed in transaction-local indices rather than a global line id, and not as a foreign key. A global reference would force the writer to insert parents, round-trip for their generated ids, then insert children, turning one batched insert into a per-depth sequence. Indices are known before anything is written, so a whole tree inserts in one pass. A unique index on `(transaction_id, line_index)` is what stops a writer bug silently corrupting the tree instead of failing.
 
 `price_source` says which knob produced a number. Without it you know an item sold for 400 and not which component to edit. `Fallback` exists specifically because `VendingMachineSystem.AuthorizedVend` contains `if (price == 0) price = 20;`, and any model trained on that reads 20 as a real signal.
 
@@ -97,12 +97,13 @@ Driven by queries we know will run, not by what looks tidy.
 | transaction | `(actor_user_id, occurred_at DESC)`, partial on not null | per-player history |
 | split | `(transaction_id)` | one sale's tax breakdown |
 | line | `(transaction_id)` | one transaction's items |
-| line | `(entity_proto, direction, occurred_at DESC)` including `unit_price` and `quantity`, partial where `succeeded` | the rollup, and every pricing question |
+| line | `(transaction_id, line_index)` unique | the tree's integrity |
+| line | `(entity_proto, direction, occurred_at DESC)` including `unit_price` and `quantity` | the rollup, and every pricing question |
 | stat | primary key only | |
 
 BRIN rather than BTREE on `occurred_at` because the table is append-only in timestamp order, which is the case BRIN exists for. On tens of millions of rows that is kilobytes of index against hundreds of megabytes, and nothing ever does a point lookup on a timestamp here.
 
-The pricing index is covering and partial: covering so the rollup never touches the heap, partial so refused transactions stay out of it. A refused purchase must never feed a price average, and it still sits in the table for demand analysis.
+The pricing index is covering so the rollup never touches the heap. It needs no filter for refused transactions: they write a header and no lines, so the index cannot contain one by construction, and a filter naming `succeeded` would not work from here anyway since that column lives on the header.
 
 > **Important:** BRIN and covering indexes are Postgres-only. They are declared in `Content.Server.Database/ModelPostgres.cs`, which already carries a GIN index and check constraints for exactly this reason. SQLite gets plain BTREE and only ever sees test data.
 
@@ -214,7 +215,9 @@ The write queue already holds every transaction on its way out. Feeding it into 
 
 **Built and migrated, 2026-08-27 at `3aa9eb7d50`.** All six tables exist in `Content.Server.Database/Model.Market.cs`, wired into `Model.cs`, with migrations generated for both providers and both snapshots updated in the same change. The project builds with zero errors. Verified in the generated Postgres migration: `jsonb` on `calc`, `Npgsql:IndexMethod` of `BRIN` on both `occurred_at` indexes, `Npgsql:IndexInclude` of `unit_price` and `quantity` on the pricing index, and `filter: "actor_user_id IS NOT NULL"` on the actor index. Verified in the SQLite migration: enum columns as `TEXT`, amounts as `INTEGER`, `DateOnly` mapping cleanly.
 
-**Not attempted.** Any measurement against a live round, because nothing writes to these tables yet. The migrations have been generated but not applied to a database.
+**Implemented, 2026-08-27 at `f91c53c653`.** The queue, writer, manager, retention purge and every capture site named on [Market Data System Design](Market-Data-System-Design) are in the tree and build clean. Four unit tests over the line tree pass, covering the root-sum invariant, transaction-local indices, loose items, and split signing.
+
+**Not attempted.** Anything against a live round or a real database. The migrations are generated and never applied, no server has been launched, and the capture sites are verified by the compiler and by reasoning, not by observing a row land. `triad.market.enabled` defaults to false, so the first real data comes from switching it on.
 
 ## Open questions
 
