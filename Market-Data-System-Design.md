@@ -1,5 +1,5 @@
 **Status:** published
-**Verified:** 2026-08-27 against `feat/triad-market-data-system` @ `f91c53c653`; per-claim stamps in Verification status
+**Verified:** 2026-08-27 against `feat/triad-market-data-system` @ `864b0ad062`; per-claim stamps in Verification status
 **Scope:** capturing every currency transaction on the server into the database, and the in-game surface other systems query it through. The table shapes, indexes, and write path are on [Market Data Schema Design](Market-Data-Schema-Design). Changing any existing price, tax rate, or payout is out of scope; this system observes the economy, it does not tune it.
 
 The economy in this fork remembers wallets and forgets everything else. Player balances persist across rounds in Postgres, but what anything traded for, how much of it moved, where, and at what modifier is gone the moment the round ends. This page proposes recording every currency transaction as a durable fact, so the sector can eventually price itself from what actually happened.

@@ -1,5 +1,5 @@
 **Status:** published
-**Verified:** 2026-08-27 against `feat/triad-market-data-system` @ `f91c53c653`; per-claim stamps in Verification status
+**Verified:** 2026-08-27 against `feat/triad-market-data-system` @ `864b0ad062`; per-claim stamps in Verification status
 **Scope:** the tables, indexes, write path, retention, and in-game query surface for market data. What gets captured and why is on [Market Data System Design](Market-Data-System-Design). Grafana dashboard design is out of scope until the datasource question is settled.
 
 Six tables, one queue, one in-memory projection. This page is the shape of the storage and the contract other systems read it through.
@@ -217,7 +217,11 @@ The write queue already holds every transaction on its way out. Feeding it into 
 
 **Implemented, 2026-08-27 at `f91c53c653`.** The queue, writer, manager, retention purge and every capture site named on [Market Data System Design](Market-Data-System-Design) are in the tree and build clean. Four unit tests over the line tree pass, covering the root-sum invariant, transaction-local indices, loose items, and split signing.
 
-**Not attempted.** Anything against a live round or a real database. The migrations are generated and never applied, no server has been launched, and the capture sites are verified by the compiler and by reasoning, not by observing a row land. `triad.market.enabled` defaults to false, so the first real data comes from switching it on.
+**Exercised against a real database, 2026-08-27.** The migration applies cleanly to a fresh SQLite database and produces all six tables with the expected columns and the unique `(transaction_id, line_index)`. Five integration tests pass: a full transaction round-trips with its tree and splits, enums come back as names, minor units survive unscaled, a refused transaction writes a header and no lines, retention drops expired rows and keeps recent ones, and the collecting price path returns the same total as the plain one against a real crate with real contents.
+
+**Found by testing, and fixed.** A steel sheet carries a `SolutionContainerManager`, and solutions are entities held in containers, so the pricing recursion reaches a sheet's own steel solution and the collector emits a node for it. Both price paths recurse identically so no total was ever wrong, but capture would have filled the corpus with solution entities. Sale capture now drops nodes worth nothing and re-parents their children onto the nearest kept ancestor.
+
+**Still not attempted.** Anything against prod or a live round. No migration has been applied to `triad_db`, no server has run with capture on, and the per-site capture calls outside the pallet sale are verified by the compiler rather than by watching a row land. `triad.market.enabled` defaults to false, so the first real data comes from switching it on.
 
 ## Open questions
 
