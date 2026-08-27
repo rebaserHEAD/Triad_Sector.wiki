@@ -1,10 +1,10 @@
 **Status:** published
-**Verified:** 2026-08-26 against `feat/triad-drydock-system` @ `1e6a21a535` for this fork's side; the mechanisms are read from the reference implementation, see Verification status
+**Verified:** 2026-08-26 against `feat/triad-drydock-system` @ `3ba069f90f` for this fork's side; the mechanisms are read from the reference implementation, see Verification status
 **Scope:** what a stored ship is guaranteed, how the system behaves when something goes wrong, and the gaps that need closing before release. The ordered phases are on [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design). Server backups, database administration and hosting are out of scope.
 
 A ship is somebody's creation and they take it personally. Once this ships we are making a promise we cannot walk back, so this page states exactly what the promise is, what backs it, and where it currently stops short.
 
-> **Read this page for direction.** Nothing here runs in this fork yet. It describes the guarantees the design provides and the ones it does not yet provide.
+> **Read this page for direction.** Nothing here is live: the pipeline, its storage and the console tab exist on `feat/triad-drydock-system` and have not merged. The page describes the guarantees the design provides and the ones it does not yet provide.
 
 ## The promise, in one line
 
@@ -25,6 +25,8 @@ Seven mechanisms, all present in the implementation being ported.
 | Total verification failure is safe | when no revision passes, retrieve logs, refuses, and the ship stays stored |
 
 The scratch map used by the validation diff never map-initializes and never ticks, so it cannot interact with the live simulation. The diff is two-tier: a whole-grid entity count guard for drops and duplicates, then a per-prototype multiset comparison of direct grid children, which also catches a serializer bug that swaps one kind of entity for another while preserving the total. It is deliberately not a field-level diff.
+
+Both tiers count only what the serializer will actually write. The engine refuses to serialize any entity whose prototype declares `save: false`, a class that includes every live sound effect, and a sound played at grid coordinates is a real grid child until its despawn timer fires. Before the diff learned that exclusion it counted such a child on the live side, never saw it on the scratch side, and refused the store, so which ship got refused depended on whether a sound happened to be in the air at that instant. The roster sweep caught it refusing different vessels on identical back-to-back runs, and an integration test now plants a sound deliberately to hold the exclusion down.
 
 > **Note:** the validation backstop and the revision ladder are load-bearing for each other. The ladder's depth is finite, so the backstop is what stops bad revisions being written often enough to push a good one out.
 

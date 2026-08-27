@@ -1,5 +1,5 @@
 **Status:** published
-**Verified:** 2026-08-19 against `feat/triad-drydock-system` @ `0ce709055a` for this fork's side; the sequences are read from the reference implementation, see Verification status
+**Verified:** 2026-08-26 against `feat/triad-drydock-system` @ `3ba069f90f` for this fork's side; the sequences are read from the reference implementation, see Verification status
 **Scope:** the ordered store and retrieve paths, the two tiers they run across, and the rules that fix their order. Failure behaviour and the guarantees a stored ship gets are on [Drydock Durability Design](Drydock-Durability-Design). The storage schema is on [Drydock System Design](Drydock-System-Design) and the capture mechanism on [Drydock State Fidelity Design](Drydock-State-Fidelity-Design).
 
 Both directions are long ordered sequences where the order is the design, not an accident of how it was written. This page names the phases, the rules that fix their order, and the one boundary a contributor most needs to know about before adding a step.
@@ -14,7 +14,9 @@ The **console tier** answers "may this person do this, to this ship, right now":
 
 The **pipeline tier** answers "can this ship be moved, and how": the phases below. It knows nothing about cards, consoles or sessions.
 
-Keeping them apart matters because the console tier is where the player-facing work still to come will land, and it should not need to understand serialization to add a button.
+Keeping them apart matters because the console tier is where the player-facing work lands, and it should not need to understand serialization to add a button.
+
+Both tiers now exist on the branch. The console tier is a partial of the shipyard system in `Content.Server/_Triad/Shipyard/ShipyardSystem.Triad.Drydock.cs`, reached from a drydock tab on the shipyard console; the whole of its contact with upstream is two subscriptions in `ShipyardSystem.Initialize`, so a merge that changes the console conflicts in one place. The master switch (`triad.drydock.enabled`) is server-only and therefore travels to the client on the console's interface state, which hides the tab outright rather than offering buttons that would all be refused.
 
 ## Three kinds of mutation, and the law that orders them
 
@@ -135,7 +137,9 @@ Two contrasts worth writing down. The system running today strips the `mapInit` 
 
 ## The third path
 
-Store and retrieve are not the whole surface. The console tier also serves a **list**: an owner's stored ships, filtered to hide any already live this round, refreshed after every store and retrieve. It touches neither pipeline and it is the path the player-facing work will lean on hardest.
+Store and retrieve are not the whole surface. The console tier also serves a **list**: an owner's stored ships, refreshed after every store and retrieve. It touches neither pipeline and it is the path the player-facing work leans on hardest.
+
+What the list filters on is a decision worth stating, because it is the same decision that closes the duplication hole. The implementation this was ported from hid ships that were live this round using a process-local registry. Ours filters on the database row instead: a ship is offered only while its row is stored and not under investigation. A registry does not survive a restart and does not span two server processes, where a row does both, and the filter then agrees by construction with the conditional update that retrieve actually gates on. The list is only presentation; refusing a second retrieve is the row's job, and it does that whether or not the console ever drew the row.
 
 ## The fourth path
 
