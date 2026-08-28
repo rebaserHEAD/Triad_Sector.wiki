@@ -18,11 +18,11 @@ Every divergence is a way to build something by RPD that a wrench cannot, or to 
 | G4 | P11 | Moving the cursor during a delayed placement changes the layer the pipe lands on | `RPDComponent.CurrentLayer` is streamed live and read at spawn; `RCDDoAfterEvent` carries no layer |
 | G5 | P16 | RPD places an air alarm in open floor, facing any direction; hand requires a wall behind it and the user in front | `Alarm` recipe has no rule for it and `RCDSystem` has no wall-mount check; `WallmountCondition` lives on the construction side only |
 
-Today four things break that: two data gaps in the recipe file, one missing server check, one client cache that lies, and one recipe that should not be on the tool at all.
+Five things broke that: two data gaps in the recipe file, one missing server check, one client cache that lied, and one recipe that should not have been on the tool at all. All five are closed on `fix/rpd-placement-parity`; the gaps table is kept as the record of what was wrong.
 
 ## Decisions
 
-Ranked by what fixes the most for the least. All four are small; the point of ranking is the order of the PR commits.
+Ranked by what fixes the most for the least. All five are small; the point of ranking is the order of the PR commits.
 
 **D1, G3 first, it is the one players hit every time.** Send the rotation on tool swap: in `RCDConstructionGhostSystem.Update`, when `_lastHeldRcd` changes, also reset `_placementDirection` to a sentinel so the next frame re-sends, or compare against `rcd.ConstructionDirection` (it is networked) instead of the local cache. The second is the honest fix: the networked field is the truth, the cache is a guess. Locked: compare against the networked field, keep the cache only as a rate limiter.
 
@@ -41,15 +41,15 @@ Ranked by what fixes the most for the least. All four are small; the point of ra
 
 ## Verification status
 
-Everything above is from reading the code at the stamped ref; none of it has been reproduced in a running client yet. G3 and G4 in particular need an in-game check before and after: G3 by holding a construction-menu ghost, rotating, then swapping to a fresh RPD and placing without touching R; G4 by selecting `Alarm`, clicking, and dragging the cursor across the tile during the one-second delay.
+The gaps were found by reading and the fixes are held by integration tests (18 of 18 in `Content.IntegrationTests/Tests/RPD/` green on 2026-08-28, 7 of them new). None of it has been reproduced in a running client yet. G3 still needs the in-game check, before and after: hold a construction-menu ghost, rotate, swap to a fresh RPD and place without touching R. G4 has no live surface left (no delayed recipe on the roster) so the test is the check.
 
-Tests to land with the fixes, all in `Content.IntegrationTests/Tests/RPD/`, each named for the rule it holds:
+Tests, each named for the rule it holds:
 
 | Test | Rule | Asserts |
 |---|---|---|
 | `RPDPlacementRulesTest.P10_RejectsSecondUnstackableOnTile` | P10 | pump then vent on one tile, perpendicular, different layers: `IsConstructionLocationValid` is false |
 | `RPDPlacementRulesTest.P9_P10_WallRuleMatchesHandRecipe` | P9 | for every `rcd` recipe, the hand `construction` prototype of the same id exists, and `CollisionMask` is `None` when it is `canBuildInImpassable` and includes `Impassable` when it is not. The first draft keyed on the `Unstackable` tag instead and failed on `ManifoldGas`: the manifold is tagged but its hand recipe builds under walls, so the tag is the stacking rule, not the wall rule |
-| `RPDPlacementRulesTest.P11_CommittedLayerSurvivesCursorMove` | P11 | start a delayed placement at Secondary, set `CurrentLayer` to Tertiary before completion, the spawned entity is Secondary |
+| `RPDPlacementRulesTest.P11_CommittedLayerSurvivesCursorMove` | P11 | commit at Secondary (`RCDPlacementCommitEvent` stamps it), move `CurrentLayer` to Tertiary, then `RCDObjectSpawnAttemptEvent` with the committed layer resolves `GasPipeStraightAlt1`. Tests the event plumbing, not a live do-after |
 | `RPDPlacementRulesTest.P6_LayerMathMatchesHandPlacement` | P6 | `RPDLayerMath.PickLayer` against a table of offsets and rotations that the hand mode's inline math was evaluated on |
 | `RPDPlacementRulesTest.P4_RefusesEmptyTile` | P4 | space tile: `IsConstructionLocationValid` is false |
 | `RPDPlacementRulesTest.P16_NoWallMountRecipes` | P16 | no `rcd` recipe in `entity/RPD`'s roster names a prototype carrying `WallMount` |
