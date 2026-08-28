@@ -1,5 +1,5 @@
-**Status:** discussion
-**Verified:** 2026-08-28 against `feat/triad-drydock-system` @ `05f71e99`
+**Status:** published
+**Verified:** 2026-08-28 against `fix/rpd-placement-parity` (base `upstream/main` @ `28a22a6c`, parity change not yet committed; re-stamp with its commit)
 **Scope:** closing every row on [Pipe Placement Rules](Pipe-Placement-Rules) where the RPD diverges from hand placement, and the two client-side bugs (rotation desync, layer read after commit) that make placements land wrong. Deconstruction behaviour and the colour feature are out of scope; both stay as they are.
 
 The RPD is a hand-placement accelerator, not a different rule book. Its value is speed, compressed-matter cost, placement under floors without lifting tiles, a limited t-ray, and pre-coloured pipe. Everything else should be indistinguishable from building the same pipe by hand.
@@ -48,8 +48,7 @@ Tests to land with the fixes, all in `Content.IntegrationTests/Tests/RPD/`, each
 | Test | Rule | Asserts |
 |---|---|---|
 | `RPDPlacementRulesTest.P10_RejectsSecondUnstackableOnTile` | P10 | pump then vent on one tile, perpendicular, different layers: `IsConstructionLocationValid` is false |
-| `RPDPlacementRulesTest.P9_PipeRecipesCarryNoCollisionMask` | P9 | every `rcd` recipe whose prototype has `Tag: Pipe` and no `Unstackable` has `CollisionMask == None` |
-| `RPDPlacementRulesTest.P10_DeviceRecipesCarryImpassable` | P10 | every `rcd` recipe whose prototype is `Unstackable` has `CollisionMask` including `Impassable` |
+| `RPDPlacementRulesTest.P9_P10_WallRuleMatchesHandRecipe` | P9 | for every `rcd` recipe, the hand `construction` prototype of the same id exists, and `CollisionMask` is `None` when it is `canBuildInImpassable` and includes `Impassable` when it is not. The first draft keyed on the `Unstackable` tag instead and failed on `ManifoldGas`: the manifold is tagged but its hand recipe builds under walls, so the tag is the stacking rule, not the wall rule |
 | `RPDPlacementRulesTest.P11_CommittedLayerSurvivesCursorMove` | P11 | start a delayed placement at Secondary, set `CurrentLayer` to Tertiary before completion, the spawned entity is Secondary |
 | `RPDPlacementRulesTest.P6_LayerMathMatchesHandPlacement` | P6 | `RPDLayerMath.PickLayer` against a table of offsets and rotations that the hand mode's inline math was evaluated on |
 | `RPDPlacementRulesTest.P4_RefusesEmptyTile` | P4 | space tile: `IsConstructionLocationValid` is false |
@@ -61,7 +60,7 @@ G3 has no integration-test surface (it is client input state); it gets the in-ga
 ## Open questions
 
 - Does the hand path's behaviour on a space tile (P4: spawns a loose pipe) want a `TileNotBlocked` condition upstream-style, or is that upstream's problem? Not ours to fix in this PR; noted so nobody "fixes" the RPD to match it.
-- Same question for the three device recipes upstream forgot `NoUnstackableInTile` on (P10: `GasDualPortVentPump`, `HeatExchanger`, `HeatExchangerBend`). Three YAML lines, and an upstream-shaped fix; worth its own small PR rather than riding in this one.
+- Same question for the four recipes upstream forgot `NoUnstackableInTile` on (P10: `GasDualPortVentPump`, `HeatExchanger`, `HeatExchangerBend`, `GasPipeManifold`). Four YAML lines, and an upstream-shaped fix; worth its own small PR rather than riding in this one. Note the RPD now refuses a manifold on a tile that already holds a vent or pump (the wrench does too); only the construction menu allows it.
 - With `Alarm` gone (D5), every remaining RPD recipe is `delay: 0` and G4 has no live surface. D2 still lands: the next delayed recipe anyone adds would reopen it silently.
 
 ## Upstream surface
