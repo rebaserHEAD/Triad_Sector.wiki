@@ -1,5 +1,5 @@
 **Status:** committed
-**Verified:** 2026-08-28 against `fix/rpd-placement-parity` (base `upstream/main` @ `28a22a6c`, parity change not yet committed; re-stamp with its commit)
+**Verified:** 2026-08-28 against `fix/rpd-placement-parity` @ `6356108b`
 **Scope:** every rule that decides whether an atmos pipe, pipe-bearing device, air sensor or air alarm may be placed on a tile, where it lands, how it faces, and which layer it takes, across the three hand paths and the RPD path; all 26 RPD recipes were checked against their hand recipes. Removal, layer changes after placement, and pipe networking are out of scope. What the RPD should do about the rows where it differs is on [RPD Placement Parity Design](RPD-Placement-Parity-Design).
 
 The construction menu is the contract (user decision, 2026-08-28: if the menu lets you place it, the RPD lets you place it). Every rule below is stated as the menu path enforces it, with the code that enforces it, and then the RPD column records what the RPD does at the stamped ref. Where the RPD column says **diverges**, the divergence is a fact about the code, not a decision; the design page holds the decisions and the history of the rows that used to diverge. Tests under `Content.IntegrationTests/Tests/RPD/` cite rules by the `P` number in the first column.

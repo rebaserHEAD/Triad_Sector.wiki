@@ -1,5 +1,5 @@
 **Status:** published
-**Verified:** 2026-08-28 against `fix/rpd-placement-parity` (base `upstream/main` @ `28a22a6c`, parity change not yet committed; re-stamp with its commit)
+**Verified:** 2026-08-28 against `fix/rpd-placement-parity` @ `6356108b`
 **Scope:** closing every row on [Pipe Placement Rules](Pipe-Placement-Rules) where the RPD diverges from hand placement, and the two client-side bugs (rotation desync, layer read after commit) that make placements land wrong. Deconstruction behaviour and the colour feature are out of scope; both stay as they are.
 
 The RPD is a construction-menu accelerator, not a different rule book. Its value is speed, compressed-matter cost, placement under floors without lifting tiles, a limited t-ray, and pre-coloured pipe. Everything else should be indistinguishable from building the same thing from the menu. **The construction menu is the canon** (user, 2026-08-28): if the menu lets you place it, the RPD lets you place it, and where the wrench path is stricter than the menu, the RPD follows the menu.
