@@ -2,7 +2,7 @@
 **Verified:** 2026-08-28 against `feat/triad-drydock-system` @ `05f71e99`
 **Scope:** closing every row on [Pipe Placement Rules](Pipe-Placement-Rules) where the RPD diverges from hand placement, and the two client-side bugs (rotation desync, layer read after commit) that make placements land wrong. Deconstruction behaviour and the colour feature are out of scope; both stay as they are.
 
-The RPD is a hand-placement accelerator, not a different rule book. Its value is speed, compressed-matter cost, placement under floors without lifting tiles, a limited t-ray, and pre-coloured pipe. Everything else should be indistinguishable from building the same pipe by hand. Today four things break that: two data gaps in the recipe file, one missing server check, and one client cache that lies.
+The RPD is a hand-placement accelerator, not a different rule book. Its value is speed, compressed-matter cost, placement under floors without lifting tiles, a limited t-ray, and pre-coloured pipe. Everything else should be indistinguishable from building the same pipe by hand.
 
 ## Why
 
@@ -16,6 +16,9 @@ Every divergence is a way to build something by RPD that a wrench cannot, or to 
 | G2 | P9 | RPD refuses `PipeTJunction`, `PipeHalf`, `ManifoldGas` under walls; hand allows them | `collisionMask: Impassable` on those three rows of `rpd.yml`; the other three pipe rows have none |
 | G3 | P3 | A freshly held RPD (or one held after using the construction menu or another RCD) spawns South-facing while the ghost shows the previous direction, until the player rotates once | `RCDConstructionGhostSystem._placementDirection` is a single client-side cache across all tools, and the rotation event is only sent when that cache changes; the server's `RCDComponent.ConstructionDirection` is per-tool and defaults South. `PlacementManager.Clear()` does not reset `Direction` either |
 | G4 | P11 | Moving the cursor during a delayed placement changes the layer the pipe lands on | `RPDComponent.CurrentLayer` is streamed live and read at spawn; `RCDDoAfterEvent` carries no layer |
+| G5 | P16 | RPD places an air alarm in open floor, facing any direction; hand requires a wall behind it and the user in front | `Alarm` recipe has no rule for it and `RCDSystem` has no wall-mount check; `WallmountCondition` lives on the construction side only |
+
+Today four things break that: two data gaps in the recipe file, one missing server check, one client cache that lies, and one recipe that should not be on the tool at all.
 
 ## Decisions
 
@@ -28,6 +31,8 @@ Ranked by what fixes the most for the least. All four are small; the point of ra
 **D3, G1.** Add the `Unstackable` check to the RCD pipeline as a generic rule, not an RPD special case: in `IsConstructionLocationValid`, if the recipe's base prototype carries the `Unstackable` tag, reject when `AnchorableSystem.AnyUnstackablesAnchoredAt` is true. `AnchorableSystem` already exposes it and the wrench path already uses it, so this is the same predicate the hand path runs. Locked.
 
 **D4, G2.** Drop `collisionMask: Impassable` from `PipeTJunction`, `PipeHalf`, `ManifoldGas` in `rpd.yml`. Three-line YAML change. The `Impassable` mask stays on every device row, matching `canBuildInImpassable: false` on their hand recipes. Locked.
+
+**D5, G5.** Remove `Alarm` from `rpd.yml` and from `entity/RPD`'s `availablePrototypes`. It is the only wall-mount, the only recipe with a delay, and the only one whose hand condition (`WallmountCondition`) has no RCD-side equivalent; porting that condition into `RCDSystem` is more code than the recipe is worth on a piping tool. Funky shipped it on the RPD, but nothing in our roster depends on it and an air alarm is a two-minute hand build. Locked, unless the user wants alarms on the RPD, in which case the fallback is a `RCDConstructionAttemptEvent` handler that runs `WallmountCondition.Condition` with the recipe direction.
 
 ## Rejected
 
@@ -48,13 +53,16 @@ Tests to land with the fixes, all in `Content.IntegrationTests/Tests/RPD/`, each
 | `RPDPlacementRulesTest.P11_CommittedLayerSurvivesCursorMove` | P11 | start a delayed placement at Secondary, set `CurrentLayer` to Tertiary before completion, the spawned entity is Secondary |
 | `RPDPlacementRulesTest.P6_LayerMathMatchesHandPlacement` | P6 | `RPDLayerMath.PickLayer` against a table of offsets and rotations that the hand mode's inline math was evaluated on |
 | `RPDPlacementRulesTest.P4_RefusesEmptyTile` | P4 | space tile: `IsConstructionLocationValid` is false |
+| `RPDPlacementRulesTest.P16_NoWallMountRecipes` | P16 | no `rcd` recipe in `entity/RPD`'s roster names a prototype carrying `WallMount` |
+| `RPDPlacementRulesTest.P10_DeviceRosterIsUnstackable` | P10 | every pipe-bearing prototype the RPD can spawn (base and both alternatives, mirror included) carries `Tag: Unstackable`, so D3 has something to check |
 
 G3 has no integration-test surface (it is client input state); it gets the in-game check and a comment on the field.
 
 ## Open questions
 
-- Should `Alarm` (a wall-mount, `delay: 1`) even be on the RPD? It is the only recipe with a delay, so it is the only one G4 can bite today. Fixing G4 makes the question moot for correctness, but a wall-mount on a piping tool is odd.
 - Does the hand path's behaviour on a space tile (P4: spawns a loose pipe) want a `TileNotBlocked` condition upstream-style, or is that upstream's problem? Not ours to fix in this PR; noted so nobody "fixes" the RPD to match it.
+- Same question for the three device recipes upstream forgot `NoUnstackableInTile` on (P10: `GasDualPortVentPump`, `HeatExchanger`, `HeatExchangerBend`). Three YAML lines, and an upstream-shaped fix; worth its own small PR rather than riding in this one.
+- With `Alarm` gone (D5), every remaining RPD recipe is `delay: 0` and G4 has no live surface. D2 still lands: the next delayed recipe anyone adds would reopen it silently.
 
 ## Upstream surface
 
