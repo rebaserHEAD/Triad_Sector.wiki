@@ -53,9 +53,7 @@ BlackMarket is the smuggling economy's meter, not a department: hidden from cred
 | List model inverted; `Storage`/`StorageFill` off the roster; `PointDisk` stays listed | locked |
 | TFA reface is loc-only; enum and DB text stay `Frontier` | locked |
 | Voucher purchases untaxed by construction | locked |
-| Trade Mall gas sale point, fiction hand-waved as bluespace gas storage | locked, placement pending |
-| Cargo order console UI showing the taxed total client-side | open |
-| Startup audit listing prototypes whose shred yields only residue | open |
+| Trade Mall gas sale point, fiction hand-waved as bluespace gas storage | locked |
 
 ## Rejected
 
@@ -73,15 +71,15 @@ BlackMarket is the smuggling economy's meter, not a department: hidden from cred
 
 **Tested.** `MarketInventoryStoreTest` round-trips all four inventory kinds and proves delete+insert semantics; `SectorPurchaseTaxTest` pins the buy-tax floor arithmetic, the four-way split with remainder-to-TFA, and a real pallet sale paying seller-side ItemTax with closing splits; the pre-existing `PalletSaleCaptureTest` still covers the line tree.
 
-**Not yet done.** The in-game dev-loop check (sell, restart, buy at cost plus tax, ledger and `market_inventory` rows inspected); the Trade Mall's physical gas sale point, which is a map-editor placement; the cargo order console's client-side taxed price display; the startup residue audit; switching capture lines from `PricedNode` own-prices to manifest keys, which is what finally retires `InferPriceSource`; anything against prod.
+**Not exercised.** Nothing here has run in-game or against prod; the claims above rest on the compiler, the analyzer gate and the integration tests. Capture lines still read `PricedNode` own-prices rather than manifest keys, so `InferPriceSource` is still in service.
 
 **Estimated, from the 67 h prod capture (rounds 329-337).** At 15 % the pot pools ~470K/h, ~117K per department per hour, 87 % of it drydock load fee. Parity against today: TFA +18 %, TDF -14 %, Medical +23 %, Edison +82 %, BlackMarket -73 %.
 
 ## Open questions
 
 1. Does the 15 % rate hold once the terminal cull shrinks the CargoOrder base the simulation was built on?
-2. Which prototypes shred to pure residue? The startup audit that answers this is not yet written; until it is, the answer lives in the `unattributed:` gap rows.
-3. When does canister-in-a-crate dispensing get a physical check? `EntityStorage` insertion of a canister is untested in-game.
+2. Which prototypes shred to pure residue? Until measured, the answer lives in the `unattributed:` gap rows.
+3. Does a gas canister physically fit through the crate machine? `EntityStorage` insertion is the untested assumption under canister listings.
 
 ## Upstream surface
 
