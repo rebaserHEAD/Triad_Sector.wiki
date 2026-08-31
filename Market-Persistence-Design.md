@@ -10,7 +10,7 @@ A single purchase tax (`triad.market.buy_tax`, default 15 %) rides on top of lis
 
 Department activity income stays direct and becomes real: pallet `ItemTax` is deducted from the seller's payout instead of being printed. Two deliberate carve-outs:
 
-- **Contraband sells clean.** Anything carrying `Contraband` is charged no positive coefficient; its `BlackMarket` coefficients become a mirror-only deposit that meters the flow while the smuggler keeps every credit. The negative penalty coefficients (the omniscient pallet debit) are removed outright.
+- **Contraband sells clean, and BlackMarket never charges a seller.** Anything carrying `Contraband` pays no department coefficient, and `BlackMarket` coefficients are mirror-only deposits on every item, contraband or not (the Fentanyl brick carries no `Contraband` component), so the hidden meter counts the flow while the seller keeps every credit. The negative penalty coefficients (the omniscient pallet debit) are removed outright.
 - **Vendors off the managed POIs pay nothing.** `SectorPurchaseTax` marks the five managed stations (Trade Mall, Venmar, Medical Dispatch, Edison, Auric Outpost); vendors anywhere else, player ships included, charge list price untaxed. Vendor markups themselves are untouched; every vendor marks up at 2x or more, so no vendor sells below the flat pallet price.
 
 > **Note:** the `Frontier` account is refaced as the TFA in every player-facing string; the enum member and database text stay `Frontier`. BlackMarket disappears from the creditflow cartridge and ledger printout entirely.
@@ -73,7 +73,7 @@ BlackMarket is the smuggling economy's meter, not a department: hidden from cred
 
 **Tested.** `MarketInventoryStoreTest` round-trips all four inventory kinds and proves delete+insert semantics; `SectorPurchaseTaxTest` pins the buy-tax floor arithmetic, the four-way split with remainder-to-TFA, and a real pallet sale paying seller-side ItemTax with closing splits; the pre-existing `PalletSaleCaptureTest` still covers the line tree.
 
-**Not yet done.** The in-game dev-loop check (sell, restart, buy at cost plus tax, ledger and `market_inventory` rows inspected); the Trade Mall's physical gas sale point, which is a map-editor placement; the cargo order console's client-side taxed price display; anything against prod.
+**Not yet done.** The in-game dev-loop check (sell, restart, buy at cost plus tax, ledger and `market_inventory` rows inspected); the Trade Mall's physical gas sale point, which is a map-editor placement; the cargo order console's client-side taxed price display; the startup residue audit; switching capture lines from `PricedNode` own-prices to manifest keys, which is what finally retires `InferPriceSource`; anything against prod.
 
 **Estimated, from the 67 h prod capture (rounds 329-337).** At 15 % the pot pools ~470K/h, ~117K per department per hour, 87 % of it drydock load fee. Parity against today: TFA +18 %, TDF -14 %, Medical +23 %, Edison +82 %, BlackMarket -73 %.
 
