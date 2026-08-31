@@ -23,7 +23,7 @@ The old whitelist/blacklist pair becomes three tiers, decided per sold entity:
 2. **Hard-reject roster** (the `blacklist` field): `Currency`, `Contraband`, `Actor`, `Mind`, `MindContainer`, `Body`, `MobPrice`, `XenoArtifact`. Cash-only export, never listed, never shredded.
 3. **Everything else shreds.** The entity's price manifest (below) decomposes it: material, reagent and gas rows credit per-POI pools, unspawned magazine fill lists as loose rounds, and `authored:`/`unattributed:` residue stays cash-only. The unlisted middle (clothing, tools, cells, toys) stops evaporating for cash.
 
-Pools convert into real listings whenever they cover a full quantum: a material pool at one stack's worth lists the stack entity, a reagent pool at a chemical barrel's fill lists the filled barrel at content value plus shell, a gas pool at a canister's fill lists the canister. Container mappings are discovered from prototype shape at startup (largest single-reagent portable container per reagent, largest single-gas canister per gas), never from naming conventions. Remainders stay pooled; nothing is lost.
+Pools convert into real listings whenever they cover a full quantum: a material pool at one stack's worth lists the stack entity, a reagent pool at a chemical barrel's fill lists the filled barrel at content value plus shell, a gas pool at a canister's fill lists the canister. Container mappings are discovered from prototype shape at startup (largest single-reagent portable container per reagent, largest single-gas canister per gas), never from naming conventions. Remainders stay pooled; nothing is lost. Gas has a second intake beyond the shredder: moles sold at any gas sale point in the sector (Edison's, today) credit the sector market's `gas:` pools, captured as `GasSale` with one line per gas. That is the bluespace gas storage: what Edison buys in stocks the Trade Mall's canister shelf, and the mall never hosts a sale point of its own.
 
 ## The price manifest
 
@@ -53,7 +53,7 @@ BlackMarket is the smuggling economy's meter, not a department: hidden from cred
 | List model inverted; `Storage`/`StorageFill` off the roster; `PointDisk` stays listed | locked |
 | TFA reface is loc-only; enum and DB text stay `Frontier` | locked |
 | Voucher purchases untaxed by construction | locked |
-| Trade Mall gas sale point, fiction hand-waved as bluespace gas storage | locked |
+| Gas sold at any sale point credits the sector market's pools; the mall never hosts one | locked |
 
 ## Rejected
 
