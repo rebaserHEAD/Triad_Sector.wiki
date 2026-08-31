@@ -48,7 +48,8 @@ Pages are grouped by kind, and each one opens with a status line saying how far 
 - [Ship Save Retirement Design](Ship-Save-Retirement-Design) - the order ship saving and tamper protection come out in, and what was deliberately left in place
 - [Market Data System Design](Market-Data-System-Design) - recording every currency transaction on the server: the nineteen capture points, the currency roster, and why the economy remembers wallets but forgets prices
 - [RPD Placement Parity Design](RPD-Placement-Parity-Design) - the five gaps between RPD and hand placement, the fix for each, and the tests that hold them
-- [Market Data Schema Design](Market-Data-Schema-Design) - the six tables, the indexes, the queue that never blocks a tick, and the synchronous surface other systems price against
+- [Market Data Schema Design](Market-Data-Schema-Design) - the seven tables, the indexes, the queue that never blocks a tick, and the synchronous surface other systems price against
+- [Market Persistence Design](Market-Persistence-Design) - the Trade Mall as the sector's marketplace: inventory that survives restarts, a real purchase tax split four ways, the shredder that decomposes everything unlisted, and the smuggling ledger
 - [TEG Thermal Model Design](TEG-Thermal-Model-Design) - giving the generator a hot face, a cold face, and a ceiling: why one tile makes hundreds of megawatts today, the 10 MW target, and why the cold loop should run hot
 - [Radiator Material Tiers Design](Radiator-Material-Tiers-Design) - steel, copper, lithium heat-pipe, and diamond radiators: which knob each material moves, the fourth-power law behind it, and where the ore comes from
 

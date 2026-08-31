@@ -1,8 +1,8 @@
-**Status:** published
-**Verified:** 2026-08-27 against `feat/triad-market-data-system` @ `c19e4db8f6`; per-claim stamps in Verification status
+**Status:** committed
+**Verified:** 2026-08-30 against `feat/persistent-economy-v1`; per-claim stamps in Verification status
 **Scope:** the tables, indexes, write path, retention, and in-game query surface for market data. What gets captured and why is on [Market Data System Design](Market-Data-System-Design). Grafana dashboard design is out of scope until the datasource question is settled.
 
-Six tables, one queue, one in-memory projection. This page is the shape of the storage and the contract other systems read it through.
+Seven tables, one queue, one in-memory projection. This page is the shape of the storage and the contract other systems read it through. The capture system has been live since 2026-08-27; the seventh table, `market_inventory`, landed with [Market Persistence Design](Market-Persistence-Design).
 
 > **Read [Market Data System Design](Market-Data-System-Design) first.** It carries the capture surface, the currency roster, and the decisions this schema implements.
 
@@ -25,7 +25,7 @@ One row per money-moving act. The header.
 | `id` PK | |
 | `round_id` FK → `round`, nullable | nullable because pre-round rows exist before a round does |
 | `occurred_at` | UTC |
-| `kind` | text, one of the 20 capture kinds |
+| `kind` | text; the capture kinds, including the persistent-economy additions `GasSale`, `DeadDropSpawn` and `ContrabandTurnIn` |
 | `ledger_entry_type` | text, nullable; the existing `LedgerEntryType` name, so rows join to the sector ledger |
 | `actor_user_id` FK → `player`, nullable | null for machine-driven income |
 | `currency` | text, the `CurrencyPrototype` id |
@@ -59,7 +59,7 @@ The pricing corpus, and the only table anything downstream learns from.
 | `direction` | `Sale` / `Purchase`; sell-side and buy-side must not average together |
 | `quantity`, `unit_price`, `line_total` | |
 | `multiplier` | the per-entity market modifier that applied |
-| `price_source` | `Static` / `Stack` / `Mob` / `Drifting` / `Material` / `Solution` / `VendOverride` / `Fallback` |
+| `price_source` | `Static` / `Stack` / `Mob` / `Drifting` / `Material` / `Solution` / `VendOverride` / `Fallback` / `Gas` |
 
 Lines form a tree, and two invariants govern reading them.
 
@@ -84,6 +84,23 @@ Primary key `(entity_proto, currency, direction, day)`, holding `trade_count`, `
 ### `sector_account_sample`
 
 `round_id`, `sampled_at`, `account`, `balance`. Replaces tick income as transaction rows.
+
+### `market_inventory`
+
+The persistent shelf, added 2026-08-30 by [Market Persistence Design](Market-Persistence-Design). State, not history: one row per `(poi_key, kind, proto_id)`, rewritten wholesale per POI inside one transaction on save. The transaction tables above are the audit trail; this is what a point of interest currently has listed.
+
+| Column | Notes |
+|---|---|
+| `id` PK | |
+| `poi_key` | text, the `persistKey` authored on the station's `CargoMarketData` (`TradeMall`) |
+| `kind` | text: `Item` / `Reagent` / `Gas` / `Material`; the namespace `proto_id` lives in |
+| `proto_id` | entity prototype id for items; reagent, gas, or material id for pools |
+| `stack_proto` | text, nullable; mirrors the in-memory market data for stackables |
+| `quantity` | `long`, x100 fixed-point across all kinds: items x100, reagent centiunits, centimoles |
+| `unit_price` | `long`, minor units; the latest appraisal, zero on pool rows (pools are valued live at conversion) |
+| `updated_at` | UTC |
+
+One unique index on the natural key, no other index, and no foreign keys: inventory has no subjects to outlive.
 
 ## Indexes
 
@@ -224,6 +241,8 @@ The write queue already holds every transaction on its way out. Feeding it into 
 **Found by testing, and fixed.** A steel sheet carries a `SolutionContainerManager`, and solutions are entities held in containers, so the pricing recursion reaches a sheet's own steel solution and the collector emits a node for it. Both price paths recurse identically so no total was ever wrong, but capture would have filled the corpus with solution entities. Sale capture now drops nodes worth nothing and re-parents their children onto the nearest kept ancestor.
 
 **Run on a real server against real Postgres, 2026-08-27.** The migration applies to `ss14_triad` on PostgreSQL 16 at boot with no errors, and all six tables exist. The provider-specific declarations are live rather than merely generated: `jsonb` on `calc`, BRIN on both `occurred_at` indexes, the `actor_user_id IS NOT NULL` partial index, enums as `text` and amounts as `bigint`. With `triad.market.enabled=true` and a round running, the sector sampler wrote five accounts through the real queue and writer, twice, on timestamps 60.0s apart, with balances accruing exactly as `IncreasePerSecond` predicts. Ticking income produced zero transaction rows over the same window, which is the suppression working rather than an absence of activity. No market errors or warnings in the run.
+
+**Extended, 2026-08-30 on `feat/persistent-economy-v1`.** `market_inventory` added to `Content.Server.Database/Model.Market.cs` with migrations generated for both providers and both snapshots updated in the same change; the `MarketInventoryKind` names, x100 quantities and delete+insert-per-POI semantics round-trip through the real database layer in `MarketInventoryStoreTest`. The `GasSale` / `DeadDropSpawn` / `ContrabandTurnIn` kinds and the `Gas` price source are text-persisted additions costing no migration.
 
 **Still not attempted.** Anything against prod, or any round with players in it. The capture sites outside the pallet sale (player bank, store, ATM, shipyard) still rest on the compiler and the integration tests rather than on a row landing on a running server, because each one needs a connected client to drive it. The pallet sale is covered end to end by `PalletSaleCaptureTest`, but against the pooled SQLite database rather than Postgres.
 
