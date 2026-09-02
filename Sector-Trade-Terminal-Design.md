@@ -26,7 +26,7 @@ Two columns. The left column is the catalog for the selected lane; the right col
 | Row, countable goods | icon, name, category, fixed cost, Add | icon, name, available quantity, unit price, quantity buttons (1, one stack, 5 stacks, 10 stacks, All) |
 | Row, liquids and gases | not applicable | one row per substance: icon, name, pool level in units or moles, a size dropdown, a quantity stepper, the price of the selected size, Add |
 | Provenance | none | a `liquid` / `gas` tag on pool rows; loose rounds say which magazines they came from |
-| Short pools | not applicable | sizes the pool cannot cover are disabled in the dropdown and the row says what the largest one needs, so what the warehouse is short of stays visible |
+| Short pools | not applicable | sizes the pool cannot cover are disabled in the dropdown; the row itself carries no note about them (user, 2026-09-01) |
 | Delivery | telepad, one crate per cycle | crate machine, chunked by `CrateCapacity` |
 | Filters | category option button, search | kind option button (materials, reagents, gases, parts, ammunition), search |
 
@@ -34,7 +34,7 @@ Liquids and gases are sold by the container, chosen per purchase (user, 2026-09-
 
 The cart holds lines from both lanes, each tagged with its lane and delivery route, with a quantity stepper and a remove button. Sector stock lines show their slot cost; the panel title shows slots used against the ceiling (`CrateCapacity` x `MaxCartCrates`) and the crate count that implies, with a thin fill bar. Import lines count against the station order capacity (`StationCargoOrderDatabaseComponent.Capacity`, 20 outstanding) and the Add button disables at the limit.
 
-The checkout footer is one receipt: subtotal, sector tax as its own line at the replicated rate, the crate fee (`TransactionCost`, per crate) when warehouse stock is in the cart, total, the balance after payment, and a single Pay button. The button reads Pay with no amount; the total line directly above it is the amount (user, 2026-09-01). A one-line note says where the tax goes. The tax is never folded into a displayed unit price; the row shows list price and the footer shows the spread, so the 15% is legible as policy rather than hidden in the number.
+The checkout footer is one receipt: subtotal, sector tax as its own line at the replicated rate, the crate fee (`TransactionCost`, per crate) when warehouse stock is in the cart, total, the balance after payment, and a single Pay button. The button reads Pay with no amount; the total line directly above it is the amount, and the footer carries no note about where the tax goes (user, 2026-09-01). The tax is never folded into a displayed unit price; the row shows list price and the footer shows the spread, so the 15% is legible as policy rather than hidden in the number.
 
 > **Important:** the client displays money; it never computes it. Every figure in the footer arrives in the interface state from the server, which is the only place the tax, fee and rounding are evaluated.
 
