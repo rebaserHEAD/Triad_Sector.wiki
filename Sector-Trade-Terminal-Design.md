@@ -23,11 +23,14 @@ Two columns. The left column is the catalog for the selected lane; the right col
 | Element | Imports lane | Warehouse lane |
 |---|---|---|
 | Source | `CargoProductPrototype` in the console's `AllowedGroups`, 55 products after the cull | the station's `CargoMarketData.MarketDataList`, listings and pool-covered containers |
-| Row | icon, name, category, fixed cost, Add | icon, name, available quantity, unit price, quantity buttons (1, one stack, 5 stacks, 10 stacks, All) |
-| Provenance | none | a `from the gas pool` / `from the reagent pool` tag on container listings; loose rounds say which magazines they came from |
-| Short pools | not applicable | a dimmed row with the pool's fill against the container's quantum, so sellers can see what the shelf is short of |
+| Row, countable goods | icon, name, category, fixed cost, Add | icon, name, available quantity, unit price, quantity buttons (1, one stack, 5 stacks, 10 stacks, All) |
+| Row, liquids and gases | not applicable | one row per substance: icon, name, pool level in units or moles, a size dropdown, a quantity stepper, the price of the selected size, Add |
+| Provenance | none | a `liquid` / `gas` tag on pool rows; loose rounds say which magazines they came from |
+| Short pools | not applicable | sizes the pool cannot cover are disabled in the dropdown and the row says what the largest one needs, so what the warehouse is short of stays visible |
 | Delivery | telepad, one crate per cycle | crate machine, chunked by `CrateCapacity` |
 | Filters | category option button, search | kind option button (materials, reagents, gases, parts, ammunition), search |
+
+Liquids and gases are sold by the container, chosen per purchase (user, 2026-09-01). The size ladder is discovered from prototype shape, as the branch's container maps are today, but keeps every size rather than the largest: for a liquid, the empty portable containers with a single solution, by `maxVol` (bottle 30 u, jug 200 u, and the chemical barrel shell at 1,000 u); for a gas, the tanks by `volume` (emergency 0.66 L, extended 1.5 L, double 2.5 L, standard 10 L) and the canister at its authored fill (2,769 mol for nitrogen). Price per size is the fill at the live per-unit price plus the empty shell's estimate, the arithmetic the branch already applies to its one fixed size. A cart line for a pool purchase names the substance and the container ("Omnizine · jug") and costs one slot per container.
 
 The cart holds lines from both lanes, each tagged with its lane and delivery route, with a quantity stepper and a remove button. Sector stock lines show their slot cost; the panel title shows slots used against the ceiling (`CrateCapacity` x `MaxCartCrates`) and the crate count that implies, with a thin fill bar. Import lines count against the station order capacity (`StationCargoOrderDatabaseComponent.Capacity`, 20 outstanding) and the Add button disables at the limit.
 
@@ -61,7 +64,9 @@ flowchart LR
   S -- classify + appraise --> SUI
 ```
 
-**Cart.** Import lines live on the terminal component as (product id, quantity); nothing touches the order database until Pay. Stock lines are the existing `MarketConsoleComponent.CartDataList`, so the reservation semantics, the persistence snapshot folding and the `ComponentShutdown` return-to-shelf all carry over unchanged.
+**Cart.** Import lines live on the terminal component as (product id, quantity); nothing touches the order database until Pay. Countable warehouse lines are the existing `MarketConsoleComponent.CartDataList`, so the reservation semantics, the persistence snapshot folding and the `ComponentShutdown` return-to-shelf all carry over unchanged.
+
+**Pools.** Sized containers change the pool model the branch built: pools stop converting into listings at intake and become the stock themselves. A pool cart line is a new shape, (container prototype, pool key, fill, quantity); cart-add debits the pool by fill times quantity and remove credits it back, the reservation rule [Market Persistence Design](Market-Persistence-Design) already states for container quanta. At dispense the crate machine spawns the empty container and fills it from the pool through the solution and gas systems instead of spawning a pre-filled prototype. Persistence needs nothing (pools are already rows) and capture needs nothing (the line is still `reagent:<id>` or `gas:<id>` with a quantity). The two convert-pool methods and the two largest-container maps in `MarketSystem.Triad.Shred.cs` retire in favour of a size ladder per substance kind.
 
 **Pay.** The server checks the player's balance against the whole total first, then runs the two purchases in sequence as they run today: the imports as a `CargoOrder` record (the order is inserted already approved, approver set to the buyer, so the telepad drains it) and the stock as a `MarketCrate` record through the existing chunked dispense. Each keeps its own tax split and its own ledger line. The player sees one receipt; the ledger and the market tables see two transactions, which is what the dashboard already reads.
 
@@ -83,6 +88,8 @@ flowchart LR
 | Tax shown as a footer line, never folded into unit prices; all money computed server-side | locked |
 | Pay runs two purchases with two records rather than one merged record | locked |
 | Old console prototypes and interfaces stay for ship-mounted use | locked |
+| Liquids and gases list per substance with a size dropdown and a quantity; the pool is the stock and containers fill at dispense | locked (user, 2026-09-01) |
+| The fill pressure a dispensed gas tank is filled to (it sets the moles per tank size and therefore the price) | open |
 | Whether Pay keeps the old `AccessReader` gate the Approve button had (recommend no: the terminals are public POI fixtures) | open |
 | Whether the order printout's Requester and Reason lines fill from the buyer and a fixed string, or the label drops them | open |
 | Whether the emag interaction on the order console (hides the approver) carries over or is dropped with Approve | open |
@@ -103,6 +110,8 @@ flowchart LR
 ## Verification status
 
 **Designed, not built.** Nothing on any branch implements the terminal; the mockups are hand-drawn from the two existing menus' XAML and the branch's server code. Figures that are real: the 15% rate (`triad.market.buy_tax`), the 600 credit crate fee (`MarketConsoleComponent.TransactionCost`), 30 slots per crate (`CrateCapacity`), the 10-crate cart ceiling (`MaxCartCrates`), the 20-order station capacity (`StationCargoOrderDatabaseComponent.Capacity`), the 55 surviving imports (counted on the branch at the stamp), and the canister fill of 2,769 mol quoted from the persistence design. Every other number on the mockups (balances, stock quantities, appraisals) is illustrative; the Trade Mall ships empty.
+
+**Supersedes part of the persistence design once built.** The "pools convert into real listings whenever they cover a full quantum" paragraph on [Market Persistence Design](Market-Persistence-Design) describes what the branch does today; the sized-container model above replaces it, and that page is re-stamped when this ships.
 
 **Not measured.** Whether the telepad's remaining delay and the crate machine's pending chunks can be surfaced without a per-tick state push; the plan is to push on change (approve, dispense, chunk open) and let the client count the telepad delay down locally from the last known value.
 
