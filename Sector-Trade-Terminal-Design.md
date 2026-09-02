@@ -18,9 +18,9 @@ Both windows keep the Nano vocabulary of the consoles they replace: `FancyWindow
 
 ### The trade terminal
 
-Two columns. The left column is the catalog for the selected lane; the right column is the cart above a deliveries panel.
+Two columns. The left column is the catalog for the selected lane; the right column is the cart above a deliveries panel. The player-facing name for the persistent inventory is the **warehouse** (user, 2026-09-01); "sector stock" below is the design term for the same thing.
 
-| Element | Imports lane | Sector stock lane |
+| Element | Imports lane | Warehouse lane |
 |---|---|---|
 | Source | `CargoProductPrototype` in the console's `AllowedGroups`, 55 products after the cull | the station's `CargoMarketData.MarketDataList`, listings and pool-covered containers |
 | Row | icon, name, category, fixed cost, Add | icon, name, available quantity, unit price, quantity buttons (1, one stack, 5 stacks, 10 stacks, All) |
@@ -31,7 +31,7 @@ Two columns. The left column is the catalog for the selected lane; the right col
 
 The cart holds lines from both lanes, each tagged with its lane and delivery route, with a quantity stepper and a remove button. Sector stock lines show their slot cost; the panel title shows slots used against the ceiling (`CrateCapacity` x `MaxCartCrates`) and the crate count that implies, with a thin fill bar. Import lines count against the station order capacity (`StationCargoOrderDatabaseComponent.Capacity`, 20 outstanding) and the Add button disables at the limit.
 
-The checkout footer is one receipt: subtotal, sector tax as its own line at the replicated rate, the crate fee (`TransactionCost`, per crate) when sector stock is in the cart, total, the balance after payment, and a single Pay button carrying the total. A one-line note says where the tax goes. The tax is never folded into a displayed unit price; the row shows list price and the footer shows the spread, so the 15% is legible as policy rather than hidden in the number.
+The checkout footer is one receipt: subtotal, sector tax as its own line at the replicated rate, the crate fee (`TransactionCost`, per crate) when warehouse stock is in the cart, total, the balance after payment, and a single Pay button. The button reads Pay with no amount; the total line directly above it is the amount (user, 2026-09-01). A one-line note says where the tax goes. The tax is never folded into a displayed unit price; the row shows list price and the footer shows the spread, so the 15% is legible as policy rather than hidden in the number.
 
 > **Important:** the client displays money; it never computes it. Every figure in the footer arrives in the interface state from the server, which is the only place the tax, fee and rounding are evaluated.
 
@@ -41,7 +41,7 @@ The old Requests and Orders queues collapse into a read-only Deliveries panel un
 
 ### The sale console
 
-A separate machine at the pallets, replacing the cargo sale console's four-line window with the same two-column frame as the terminal. The left column lists what is on the console's pallets, grouped by the disposition the sale will apply, in the order [Market Persistence Design](Market-Persistence-Design) defines them: listed on the shelf, decomposes into stock (with the material, reagent and round rows it becomes), and cash only. Rows carry the appraised value and any levy that applies to them. The right column totals the three groups, then quotes the sale as a receipt: appraised value, each department levy as a negative line with its rate, and "you receive". A second panel, "shelf after sale", previews the stock rows the sale creates or tops up, including a pool that will cross a container quantum. One button sells everything on the pallets; a Re-appraise button refreshes on demand, as today.
+A separate machine at the pallets, replacing the cargo sale console's four-line window with the same two-column frame as the terminal. The left column lists what is on the console's pallets, grouped by the disposition the sale will apply, in the order [Market Persistence Design](Market-Persistence-Design) defines them. The player-facing group labels (user, 2026-09-01) are **Direct to Warehouse** (the whitelist tier, listed as-is), **Disassembled** (the shred tier, with the material, reagent and round rows it becomes) and **Direct to Export** (the cash-only roster); the groups carry no explanatory subtitle. Rows carry the appraised value and any levy that applies to them. The right column totals the three groups under the same labels, then quotes the sale as a receipt: appraised value, each department levy as a negative line with its rate, and "you receive". A second panel, "warehouse after sale", previews the stock rows the sale creates or tops up, including a pool that will cross a container quantum. A single Sell button sells everything on the pallets; a Re-appraise button refreshes on demand, as today.
 
 ## The seam
 
@@ -79,6 +79,7 @@ flowchart LR
 | Request, Reason, Requester and Approve removed; add to cart then Pay | locked (user, 2026-09-01) |
 | Selling stays on its own console at the pallets: the pallets and the dispensers are two physical stations in the bay | locked (user, 2026-09-01) |
 | The sale console is redesigned in the terminal's vocabulary, showing dispositions and levies | locked |
+| Player-facing vocabulary: the persistent inventory is the Warehouse; sale groups are Direct to Warehouse, Disassembled, Direct to Export; Pay and Sell buttons carry no amount | locked (user, 2026-09-01) |
 | Tax shown as a footer line, never folded into unit prices; all money computed server-side | locked |
 | Pay runs two purchases with two records rather than one merged record | locked |
 | Old console prototypes and interfaces stay for ship-mounted use | locked |
