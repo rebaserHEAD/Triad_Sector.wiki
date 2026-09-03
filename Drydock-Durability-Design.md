@@ -60,6 +60,12 @@ That means no way to clear a record that is corrupt past the ladder's reach, no 
 
 Retention defaults to keeping the last three revisions, pruned at store. Three consecutive stores therefore reclaim the last known-good blob. There is no way to mark a revision protected, and no record of which revisions have ever been proven to load.
 
+### A fallback retrieve followed by ordinary stores prunes the newer document
+
+Found by red-teaming the retrieve path, 2026-09-03. The ladder walks newest to oldest and, since the port, also steps past a revision that passes its checksum but will not load, which is the drift case. That is the right call at the moment of retrieve: the player gets a ship rather than a refusal. The consequence arrives later. The ship comes back as revision N minus one, the player stores it as N plus one, and every store after that moves the keep-N prune floor up until it reaches N, the newest state the player ever filed, and deletes the only document of it. Nothing in that sequence is an error; three ordinary stores after one fallback is a lost latest state.
+
+What exists now: the fallback writes a `Fallback` row to the timeline naming the skipped revision, so an admin panel can list ships that have fallen back before pruning reaches them. What is proposed and not decided: a `pinned` flag on the revision row, set on every checksum-valid revision the ladder steps past, excluded from pruning, cleared by an admin once the document has been re-baked or judged unrecoverable. It is an additive migration and it turns the race against pruning into a decision.
+
 ## What to add before release
 
 Ranked by how much regret each one prevents.

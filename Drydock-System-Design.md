@@ -106,6 +106,11 @@ A store either succeeds or refuses with a reason, and a refusal leaves the live 
 | `OrganicsAboard` | a living, sapient occupant is aboard, by player session or live mind |
 | `HazardAboard` | an armed nuke, an active countdown, or a singularity is aboard |
 | `ValidationFailed` | the round-trip backstop found the fresh blob disagrees with the live grid |
+| `NoBerth` | the owner has no free berth; checked before any mutation and again inside the filing transaction (2026-09-03) |
+| `BerthTooSmall` | free berths exist and none accepts a hull of this class (2026-09-03) |
+| `InProgress` | a store of this grid is already in flight; the second request does nothing (2026-09-03) |
+
+**Filing and marking are two steps** (2026-09-03, found by red-teaming the store). The filing write yields, and the in-progress marker blocks container insertion but not walking aboard, so the organics gate runs again after the write. The first draft had the filing transaction mark the row stored, which meant that refusal left a retrievable row behind a ship still flying: one retrieve later there were two of it. Now the row stays checked out until the grid is queued for deletion and a second write marks it stored. A crash between the two leaves a filed revision and a checked-out row, which is the "wait for a human" state an admin restore exists for, and never a duplicate.
 
 `ValidationFailed` is the one worth stating plainly, because it is the design's answer to the class of bug that has hurt this system before. Before any revision is filed, the freshly serialized blob is compared back against the live grid on persistent state. A disagreement aborts the store, files nothing, and leaves the ship where it is, so a serializer regression cannot silently drop or half-commit a ship. It converts a silent data-loss bug into a loud refusal.
 
