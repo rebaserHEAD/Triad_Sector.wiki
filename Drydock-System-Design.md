@@ -1,6 +1,6 @@
 **Status:** published
 **Verified:** 2026-08-25 against `feat/triad-drydock-system` @ `0ce709055a`; per-claim stamps in Verification status
-**Scope:** the replacement store and retrieve system for deeded ships: where a stored ship lives, what identifies it, and the gates a store must pass. The state fidelity layer and the retirement of the system that runs today are separate pages, linked below. Ship purchase, ship sale, and the shipyard economy are out of scope.
+**Scope:** the replacement store and retrieve system for deeded ships: where a stored ship lives, what identifies it, the berths it is stored in, and the gates a store must pass. The state fidelity layer and the retirement of the system that runs today are separate pages, linked below. Ship purchase, ship sale, and the shipyard economy are out of scope; berth purchase and sale are in scope because they are the drydock's capacity.
 
 The drydock replaces ship saving outright. A player stores a deeded ship at a console and the server files it in its own database under a stable identity; retrieving it rebuilds the ship at the requesting station. Nothing about the stored ship passes through the player's machine.
 
@@ -42,13 +42,33 @@ The schema was re-litigated and locked 2026-08-25, because a persisted schema is
 | `investigating`, `admin_notes` | a flag and free text for the admin tooling, independent of state |
 | `current_revision` | pointer into the revision table |
 | `created_at`, `updated_at` | |
+| `berth_id` FK → `drydock_berth`, nullable, **unique where set** | the berth the hull sits in while stored; null while it is out in the world. Unique is what makes "one hull per berth" a database fact rather than a code path |
+| `last_berth_id` FK → `drydock_berth`, nullable, set-null on delete | a hint, never a claim: the store prefers the ship's own old slot when it is free, and admin restore defaults to it |
+| composite FK (`berth_id`, `owner_user_id`) → `drydock_berth` (`berth_id`, `owner_user_id`) | a ship can never sit in a berth its owner does not own. A transfer that moves the owner without moving the berth, or an admin move across owners, fails at the database rather than surfacing a round trip later |
+
+**`drydock_berth`** (locked 2026-09-03), one row per slot. A player's drydock is the set of berths they own; there is no garage row because it would only ever be a count.
+
+| Column | Notes |
+|---|---|
+| `berth_id` PK, identity | an integer, because nothing outside the database ever names a berth. The ship has a `Guid` only because it is stamped on a grid |
+| `owner_user_id` FK → `player`, restrict | indexed; every player-facing query starts here. Paired with `berth_id` in a unique index so the composite FK above has a principal |
+| `max_size_class` | text, for the same reason the ship's is: a taxonomy change cannot invalidate rows. Fit is compared in code after parsing, which is fine because an owner has a handful of berths, and never in SQL |
+| `kind` | `Purchased` / `Granted`. Granted berths come from the import bridge, a starter grant, or an admin, and refund nothing |
+| `price_paid` | what makes sell-back computable; zero for a grant |
+| `purchased_at`, `purchased_round_id` FK → `round`, nullable | same nullable-round guard as everywhere else |
+
+A berth is a **parking spot, not a home**. Retrieve vacates it, as the last step after the ship is docked and confirmed, never inside the conditional claim that flips the state to `CheckedOut`. The claim is what blocks a second retrieve; the berth stays occupied until the ship is physically out, so a failure after the claim releases the state and never has to re-seat a berth somebody else may have taken. The one gap that leaves, a crash between confirm and vacate, shows a flying ship still in its slot and heals on that ship's next store, since a row that already holds a berth skips assignment. The alternative, vacating inside the claim, would create a state the model must then tolerate everywhere: a stored ship with no berth.
+
+Store assigns a berth inside the same transaction as the revision and blob: keep the row's berth if it has one, else the last berth if free and fitting, else the smallest free fitting berth. No candidate refuses with `NoBerth`, naming the class so the terminal can offer the purchase on the spot. Two stores racing for the last free berth are arbitrated by the unique index, the same convention the revision key already uses: pick, write, and a violation means try the next candidate or refuse. No row locks, identical on both providers. The free-berth lookup is an index scan on the owner plus an anti-join on the ship's berth column, which the unique index covers.
+
+Fit is recomputed from the live grid at store and at transfer, never from the cached text. A hull that grew past its berth while out refuses with `BerthTooSmall` and the terminal offers an in-place upgrade: pay the class price difference, bump the berth's class, ship stays assigned. This is a blocking store, deliberately: unlike drift, the player caused it and can fix it at the same terminal in the same moment, the standard the organics refusal already meets.
 
 **`drydock_revision`**, one row per revision, kept indefinitely. This *is* the hull's history.
 
 | Column | Notes |
 |---|---|
 | (`ship_guid`, `revision`) PK, cascade from ship | manifests die with the ship record, per decision |
-| `kind` | `PlayerStore` / `SystemRebake` / `LegacyImport`; the import value exists from day one because enum values persist |
+| `kind` | `PlayerStore` / `SystemRebake` / `LegacyImport` / `AdminRestore`; the import value exists from day one because enum values persist. `AdminRestore` (2026-09-03) is an admin promoting an older revision as a new one derived from it, so history stays append-only and nothing ever rewinds the pointer |
 | `derived_from_revision` nullable, `rebake_version` | provenance for the re-bake ladder |
 | `actor_user_id` FK → `player`, nullable | who stored it; null for the system. Owners change, so this is what makes a year-old history read correctly |
 | `created_round_id` FK → `round` **nullable**, `created_at` | nullable because the re-bake ladder runs between rounds, when there is no round to point at. Corrected 2026-08-26 when the model was written; the locked shape had it non-null, which tier 2 would have failed on |
@@ -59,7 +79,7 @@ The schema was re-litigated and locked 2026-08-25, because a persisted schema is
 
 **`drydock_blob`**: (`ship_guid`, `revision`) PK, FK → revision with cascade, `blob` as bytea with `STORAGE EXTERNAL`. That storage setting is the one part of this schema with no EF expression behind it, so it is raw SQL in the phase 2 migration and nowhere else. Pruned keep-last-N under the floor rule. Nothing else lives here.
 
-**`drydock_audit`**, the timeline: `id`, `ship_guid` with no foreign key because audit outlives deletion, `ship_name` snapshot, `action` (`Store` / `Retrieve` / `Restore` / `Transfer` / `Delete` / `Rebake` / `Hold` / `Release`), `actor_user_id`, `subject_user_id` (transfer recipient, restore beneficiary), `revision` nullable, `round_id`, `reason`, `created_at`. Indexed on (`ship_guid`, `created_at`) and on actor. Store and retrieve are logged here too, which is what makes it a timeline rather than an exceptions log, and a transfer row in the same series is what lets a diff crossing a change of hands say so.
+**`drydock_audit`**, the timeline: `id`, `ship_guid` **nullable** with no foreign key because audit outlives deletion, `berth_id` nullable with no foreign key (2026-09-03), `ship_name` snapshot, `action` (`Store` / `Retrieve` / `Restore` / `Transfer` / `Delete` / `Rebake` / `Hold` / `Release`, plus `BerthPurchase` / `BerthSale` / `BerthGrant` / `BerthUpgrade` / `BerthMove` / `BerthDelete`), `actor_user_id`, `subject_user_id` (transfer recipient, restore beneficiary), `revision` nullable, `round_id`, `reason`, `created_at`. Indexed on (`ship_guid`, `created_at`), on actor, and on subject so "every ship this player has ever owned" is an index scan. Store and retrieve rows record the berth taken or vacated, so the timeline answers "where was it" as well as "when". Berth money events have no ship, which is why `ship_guid` went nullable rather than a second timeline appearing; the credits themselves move through the bank withdraw and its market capture, so the economy ledger sees the sink without new plumbing. Store and retrieve are logged here too, which is what makes it a timeline rather than an exceptions log, and a transfer row in the same series is what lets a diff crossing a change of hands say so.
 
 > **Note:** two costs stated up front. Indefinite manifests are not free: a large ship stored twice a round produces tens of kilobytes of manifest per round, which is gigabytes across a fleet over a year. The decision stands, and the roster sweep measures real manifest sizes before launch so the slope is known. And JSONB is a provider split: SQLite dev servers get a text column and full scans for the sweep, fine for dev and wrong to forget.
 
@@ -129,12 +149,21 @@ Two edges, decided the same day: with **several consoles split across fragments*
 | **No player-facing history view at launch** (2026-08-25) | Players see their stored-ship list only. Tenure scoping is already designed if a view is added later, so nothing is foreclosed |
 | **The drydock audit trail starts clean** (2026-08-25) | A new table shaped around drydock events. The tamper tables model a signature verdict and retire in phase 5; reusing them would tie the new system to the schema being removed |
 | **The schema is the four `drydock_*` tables in the storage model, locked** (2026-08-25) | Revision metadata is split from the prunable blob so history outlives pruning; per-revision facts live per revision; `Held` exists as a third state; store and retrieve are logged to the timeline. A persisted schema is the one artifact that cannot be changed cheaply once ships exist |
+| **Berths are the drydock's capacity: one hull per berth, bought and sold per size class** (2026-09-03) | Gives the size classes a job and the economy a sink. A fifth table, `drydock_berth`, plus a berth column on the ship row; see the storage model |
+| **A berth is a parking spot, vacated on retrieve, as the last step** (2026-09-03) | The ship is a physical thing to the player: when it is out, its slot is empty and another hull may take it. Vacating after confirm rather than inside the claim means a failed retrieve never has to re-seat a berth, and no "stored but unberthed" state exists |
+| **Fit is enforced at store and transfer from the live grid; oversize refuses with an upgrade offered** (2026-09-03) | The player caused it and can fix it at the same terminal in the same moment, which is the organics-refusal standard. Cached class text is never load-bearing |
+| **Admins grant, delete empty, move within an owner, and restore to a chosen berth; fit is enforced for admins too** (2026-09-03) | Granting a fitting berth is one extra click and avoids an oversize-by-admin state the store path would then have to understand. Deleting an occupied berth is refused; move first. A cross-owner move is a transfer and goes through that path |
+| **Transfer needs a free fitting berth on the recipient; the sender's berth empties** (2026-09-03) | The berth is the buyer's purchased asset; ships move between garages. The composite FK makes forgetting either half of the update impossible |
+| **Accepting a transfer or storing a hull warns when it leaves fewer free berths than ships out** (2026-09-03) | Advisory, computed client-side from free berths and checked-out rows, shown on the recipient's accept step. The terminal state therefore carries checked-out ships as well as stored ones, greyed as "out" |
+| **The import bridge grants one berth per imported hull, class equal to the hull, price zero** (2026-09-03) | Import never blocks on capacity and never mints refund value |
+| **The berth folds into the unshipped `AddTriadDrydock` migration** (2026-09-03) | Free while no real ships exist; a second migration with a backfill the moment they do. Both providers in one commit, `STORAGE EXTERNAL` re-added by hand |
 
 **Open.**
 
 | Decision | What it blocks |
 |---|---|
 | Blob retention depth | Pruning is settled, the depth is not, and depth is the wrong knob for the diff an administrator needs. Measure blob sizes from the roster sweep first. See [Drydock Durability Design](Drydock-Durability-Design) |
+| Berth prices per class, the sell-back fraction, and whether a new player gets a starter berth | The terminal's purchase flow and the first-store experience. Prices belong in a `drydockBerthClass` prototype, one per size class; the refund fraction is a cvar; the starter grant is a cvar. Numbers are the user's call |
 
 ## Ownership, and designing for transfer
 
@@ -148,7 +177,7 @@ Those two agree today only because every store re-derives the row from the compo
 
 **The row is the one that should be authoritative**, because it is the only one that exists while the ship is stored, which is precisely when a transfer happens. The retrieve path already refreshes that ownership component for unrelated reasons, re-deriving online state and a timestamp that would otherwise carry a previous round's clock. Re-stamping the owner from the row in the same place closes the loop and makes the duplicate harmless.
 
-What that buys, if the transfer is required to happen while the ship is **stored**: the operation becomes a single column update. No deed changes hands, because a stored ship has no live deed on anybody's card; the recipient mints their own when they retrieve. That is a much smaller and safer feature than transferring a ship somebody is currently flying.
+What that buys, if the transfer is required to happen while the ship is **stored**: the operation becomes one transaction that updates the owner and moves the ship into a free fitting berth on the recipient's side, with an audit row naming the recipient as subject. No deed changes hands, because a stored ship has no live deed on anybody's card; the recipient mints their own when they retrieve. That is a much smaller and safer feature than transferring a ship somebody is currently flying. Preconditions: `Stored`, not `Held`, not under investigation, and a berth the hull fits on the recipient's side; without one the transfer refuses with the same `NoBerth` reason a store would give.
 
 ### History belongs to the hull
 
