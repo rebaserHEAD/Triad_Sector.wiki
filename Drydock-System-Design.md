@@ -163,12 +163,19 @@ Two edges, decided the same day: with **several consoles split across fragments*
 | **The import bridge grants one berth per imported hull, class equal to the hull, price zero** (2026-09-03) | Import never blocks on capacity and never mints refund value |
 | **The berth lands as its own additive migration, `AddTriadDrydockBerths`** (2026-09-03, revised the same day) | The fold was proposed to avoid a backfill, and there is none: the berth column is nullable by design. Meanwhile `AddTriadMarketData` shipped to production after `AddTriadDrydock`, so the drydock migration is no longer newest and removing it would mean surgery next to a live one. Additive is the reliable path. Both providers in one commit; the original migration keeps its hand-written `STORAGE EXTERNAL` |
 
+| **The drydock is a tab on the shipyard console, sized to its content** (2026-09-03) | No separate terminal for now. The bottom of the shipyard window (save and load) is sliced off once legacy imports are done, so the tab is where the whole player surface lives until then. Cost accepted: every field it adds to the Frontier console state is merge surface |
+| **A berth is bundled into every ship purchase** (2026-09-03) | Buying a vessel at the shipyard charges the berth price for that vessel's class on top and creates the berth, kind `Purchased`, so a new owner always has somewhere to put the ship. No free starter grant. Berth fees go to the TFA account under the new economy model, not into the void |
+| **Berth prices, refund, retention** (2026-09-03) | Prices per class in a `drydockBerthClass` prototype: 2,500 / 5,000 / 10,000 / 20,000 / 40,000 / 80,000 Cutter through SuperCapital, doubling with the ladder. Sell-back 0.5 (`triad.drydock.berth_refund`). Blob retention stays 3 (`triad.drydock.keep_blobs`), safe once the pinned flag lands |
+| **Transfer on the tab is a two-step handshake bound to the player, not the card** (2026-09-03) | The console has one card slot, so the owner offers and removes their card, then the recipient inserts and accepts. Both clicks are verified against the clicking character's mind and session: the initiating session must be the row's owner, the accepting session must be the recipient, whatever card is in the slot. A stolen or found ID card therefore cannot move a ship. The offer lives on the console, expires after 30 s (`triad.drydock.transfer_offer_seconds`) or when the console closes |
+| **Legacy Load becomes Import; Save retires the day the drydock goes live** (2026-09-03) | The server never held a legacy file, so ingest happens only when a player presents one. Import verifies the signature through the tamper key store, materializes through the old load code, stores through the new pipeline, and grants a berth. The envelope hash is stored on the revision with a unique index so the same file cannot be imported twice. Import refuses a file carrying a drydock identity, because importing a copy of a ship that is out would mark it stored while it flies |
+| **Two weeks of open import, then admin permission** (2026-09-03) | After the window, importing needs an admin, through a tool that opens a screen on the player's client listing their local save files for selection. Designed, not built; lands with phase 4 |
+| **Pinned revisions, preinstalled PDA cartridge** (2026-09-03) | Confirmed as recommended on [Drydock Durability Design](Drydock-Durability-Design) and in the surfaces plan |
+
 **Open.**
 
 | Decision | What it blocks |
 |---|---|
-| Blob retention depth | Pruning is settled, the depth is not, and depth is the wrong knob for the diff an administrator needs. Measure blob sizes from the roster sweep first. See [Drydock Durability Design](Drydock-Durability-Design) |
-| Berth prices per class, the sell-back fraction, and whether a new player gets a starter berth | The terminal's purchase flow and the first-store experience. Prices belong in a `drydockBerthClass` prototype, one per size class; the refund fraction is a cvar; the starter grant is a cvar. Numbers are the user's call |
+| Production database backups | Cleared with the server owner first; the plan is a sync to the home infrastructure used for the previous project. The durability promise is exactly as strong as this, so it stays a launch prerequisite |
 
 ## Ownership, and designing for transfer
 
