@@ -156,7 +156,7 @@ Two edges, decided the same day: with **several consoles split across fragments*
 | **Transfer needs a free fitting berth on the recipient; the sender's berth empties** (2026-09-03) | The berth is the buyer's purchased asset; ships move between garages. The composite FK makes forgetting either half of the update impossible |
 | **Accepting a transfer or storing a hull warns when it leaves fewer free berths than ships out** (2026-09-03) | Advisory, computed client-side from free berths and checked-out rows, shown on the recipient's accept step. The terminal state therefore carries checked-out ships as well as stored ones, greyed as "out" |
 | **The import bridge grants one berth per imported hull, class equal to the hull, price zero** (2026-09-03) | Import never blocks on capacity and never mints refund value |
-| **The berth folds into the unshipped `AddTriadDrydock` migration** (2026-09-03) | Free while no real ships exist; a second migration with a backfill the moment they do. Both providers in one commit, `STORAGE EXTERNAL` re-added by hand |
+| **The berth lands as its own additive migration, `AddTriadDrydockBerths`** (2026-09-03, revised the same day) | The fold was proposed to avoid a backfill, and there is none: the berth column is nullable by design. Meanwhile `AddTriadMarketData` shipped to production after `AddTriadDrydock`, so the drydock migration is no longer newest and removing it would mean surgery next to a live one. Additive is the reliable path. Both providers in one commit; the original migration keeps its hand-written `STORAGE EXTERNAL` |
 
 **Open.**
 
