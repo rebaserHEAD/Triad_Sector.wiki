@@ -28,7 +28,9 @@ Measured across 16 roster hulls from 144 to 960 entities:
 | Reparent the grid onto it (`SetCoordinates`) | 0.6 to 4.7 ms |
 | Recursive pause walk over every entity (`SetEntityPaused`) | 0.0 to 4.3 ms |
 
-The pause walk is cheap enough that it does not need slicing. Pausing the map while it is still empty matters: `SharedMapSystem.SetPaused` calls `RecursiveSetPaused` over every descendant, so pausing an empty map walks nothing, and the per-entity walk afterwards is ours to own and therefore ours to slice if it ever grows.
+The reparent is what freezes the ship, not the walk. `SharedTransformSystem.ChangeMapId` reads the new map's pause state and hands it to `ChangeMapIdRecursive`, which stamps it onto every descendant (`RobustToolbox/Robust.Shared/GameObjects/Systems/SharedTransformSystem.Component.cs`, lines 705 to 733), so by the time the walk below runs, nearly every `SetEntityPaused` call returns early against a flag that already matches. The one guard on it is `_gameTiming.ApplyingState`, which is a client concern: the client moves entities across maps as they enter and leave PVS range and must not pause them for it.
+
+Pausing the map while it is still empty is what keeps the rest cheap: `SharedMapSystem.SetPaused` calls `RecursiveSetPaused` over every descendant, so pausing an empty map walks nothing. The per-entity walk we keep afterwards is a back-stop against an engine change rather than the mechanism, it is cheap enough that it does not need slicing, and it is ours to own and therefore ours to slice if it ever grows.
 
 ## What freezing changes in the stored document
 
