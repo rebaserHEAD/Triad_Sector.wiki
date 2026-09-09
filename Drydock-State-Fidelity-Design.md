@@ -1,5 +1,5 @@
-**Status:** published
-**Verified:** 2026-08-26 against `feat/triad-drydock-system` @ `1e6a21a535`; per-claim stamps in Verification status
+**Status:** committed
+**Verified:** 2026-09-09 against `feat/triad-drydock-system` @ `4d9fdcea07` for the carrier set and the capture path; earlier claims keep their 2026-08-26 stamp @ `1e6a21a535` and the per-claim stamps in Verification status
 **Scope:** how state that the engine grid serializer cannot write is preserved across a drydock store and retrieve. The storage model, the console surface, and the retirement sequence are on their own pages. General engine serialization behaviour is out of scope except where it explains a gap.
 
 The engine grid serializer is correct about a ship's structure, which prototypes exist and where they sit, and it silently loses a specific class of state on the way through. This page is the design for the layer that closes that gap, and for why the gap is closed by adapting to content rather than by editing content.
@@ -118,15 +118,22 @@ The distinction matters for the abort path. Because clearing sidecars mutate liv
 
 ## Restore triggers are not uniform, and that settles the module question
 
-The three carriers pair a store half with a restore half, but their restore halves run on three different triggers, which is the fact that killed a clean shared interface.
+The carriers pair a store half with a restore half, but their restore halves run on different triggers, which is the fact that killed a clean shared interface.
 
 | Carrier | Store half | Restore trigger |
 |---|---|---|
 | Captured fields | probe walk, clear, sidecar | explicit pass, first in the rehydration block |
 | Damage | copy into sidecar | explicit pass, **after** the grid fully materializes, so destructible thresholds evaluate against final state |
 | Pipe gas | distribute by pipe volume into sidecars | event-driven, on the first node-group rebuild the owner sees after load |
+| **Appearance** (added 2026-09-06, verified 2026-09-09) | copy the live appearance dictionary into a sidecar | explicit pass, **early** in the rehydration block, before the machine-specific steps |
 
-An interface saying `Extract` and `Restore` models what each carrier does and not when it runs, and when is exactly where they differ, for stated physical reasons. The resolution: **the phases are the module boundary, not the carriers.** Carriers stay as explicitly named steps in the store's reversible block and the retrieve's rehydration block, each with a required round-trip test, and the completeness oracle is the test list rather than a type system. A shared interface gets revisited only if the carrier count grows past what a person can hold in view, which three is not.
+An interface saying `Extract` and `Restore` models what each carrier does and not when it runs, and when is exactly where they differ, for stated physical reasons. The resolution: **the phases are the module boundary, not the carriers.** Carriers stay as explicitly named steps in the store's reversible block and the retrieve's rehydration block, each with a required round-trip test, and the completeness oracle is the test list rather than a type system. A shared interface gets revisited only if the carrier count grows past what a person can hold in view, which four is not.
+
+**Why appearance needed a fourth carrier, and why the probe could never have found it.** The probe asks whether the serializer can write a declared `[DataField]`. Appearance data is not a declared field at all: `AppearanceComponent` declares exactly one, `appearanceDataInit`, read-only and there only so a prototype can seed the dictionary. Everything the game writes afterwards through `SharedAppearanceSystem.SetData` lives in an internal dictionary no save has ever contained. So every visual a player changed came back at its prototype default while the entity's real state was fine underneath: a lathe frozen mid-animation, a tray showing no dead plant while holding one, a light reading off while powered. Each of those was a hand-written revive step per machine, and this carries the whole class instead.
+
+It restores early, before the machine-specific steps, because a lathe's captured appearance says "mid-print" while the marker behind that does not ride the save, so the lathe step has to settle it afterwards. Most of what it captures is redundant, since systems that set visuals in `ComponentStartup` re-derive them on load anyway, and **that redundancy is deliberate**: nothing at store time can tell those apart from the map-init-only ones.
+
+The floor under the carrier is a seed at the source, marked in each owning system: a visual derived from persisted state is re-derived on `ComponentStartup` as well, because `MapInitEvent` does not re-fire for an already map-initialized entity. Seed only, never a re-run of the map-init handler, because those handlers also roll randomness and spawn contents. Container-derived visuals are in this class by construction, since the engine raises the container-insert message from exactly one place and a restored container announces nothing.
 
 ## The rename landmine
 
@@ -166,19 +173,19 @@ Captured state is keyed by strings of the form component name, separator, field 
 
 **Measured, on this repo, 2026-08-19 against `feat/triad-drydock-system` @ `3c19023442`.** The 544 and 469 marker carriage counts on the current system, with inheritance folded in.
 
-**Read from the reference implementation, not yet present in this repo.** The probe strategy, the entity-reference context and its rationale, the caching rule, the capture manifest, and both sidecar shapes were read from the implementation this design is taken from. None of it exists on a branch of this fork yet, so these claims carry no ref into this repository until the port lands. Re-stamp against a real commit at that point.
+**Ported and running, verified 2026-09-09 against `feat/triad-drydock-system` @ `4d9fdcea07`,** superseding the block that said none of this existed on a branch of this fork. The probe strategy, the entity-reference context, the caching rule, the capture manifest and both sidecar shapes are in `Content.Server/_Triad/Drydock/`, and a fourth carrier, appearance, was added on top of the three this page was designed with. The engine pin has moved from 287 to 289.0.2 since the audit numbers below were measured, so those counts describe 287 and the gate is what re-checks them.
 
 **Measured, on this fork, 2026-08-25 against `feat/triad-drydock-system` with the audit test landed.** The audit ran against this fork's full component registry at engine 287: 65 static candidates, 16 empirically confirmed unserializable leaf types, enumerated in the audit findings section above. The manifest prediction inverted in one place: vending entries gained `[DataDefinition]` upstream and no longer need capture, while `MarketData` and `LatheRecipeBatch` were confirmed. The two-door exception drift in the engine's write dispatch was found by this run's failed control (zero confirmed against a known-nonzero expectation) and is recorded in the probe section.
 
 **Measured, on this fork, 2026-08-26 against `feat/triad-drydock-system` @ `1e6a21a535`.** The audit is now a gate. Its expected list matches the sixteen confirmed types exactly on a clean run, and both failure directions were exercised by corrupting that list: an unclassified type fails with its field site named, and a type that starts serializing natively fails as a stale entry. The two stage controls pass, so neither the static predictor nor the empirical probe is silently broken.
 
-**Open, not yet examined.** The cost of the probe walk on a large grid, and whether the per-type cache makes it negligible after the first few entities.
+**Measured 2026-09-08, answering the "open, not yet examined" cost question.** The probe walk on a large grid was not negligible, it was most of the store. The per-type cache existed for serializability verdicts but the *field enumeration* was rebuilt per component per entity: an uncached generator building two reflection arrays and asking for an attribute per member, roughly 103,000 rebuilds over 500,000 member visits on a 3,500-entity capital hull. Memoizing it per type took capture on that hull from 2,994 ms to 857 ms, and to 120 ms on the next hull with the cache warm. Empty collections are cached separately, since an empty collection writes fine whatever its element type and so proves nothing about a populated one; that half is worth only tens of milliseconds. The measurement came from `DrydockPhaseTimer`, which times both pipelines by phase.
 
 ## Open questions
 
 1. Answered 2026-08-25 by running the ported audit: 16 confirmed unserializable leaf types, and the manifest **shrinks** rather than grows, since vending entries serialize natively at 287. The three flagged findings were then resolved same-day by reading their mechanisms (see the verdict table above): all strip, so the capture manifest for this fork is currently `MarketData` and `LatheRecipeBatch`, full stop, pending only the roster sweep's empirical cross-check.
 2. Should a stripped field be reported somewhere, at least once per type per store, so that silent loss stays visible?
-3. Does the probe walk cost anything measurable on a large grid once the per-type cache is warm?
+3. Answered 2026-09-08: yes, and it was the dominant cost of a store until the field enumeration was memoized per type. See the measurement in Verification status.
 
 One earlier question is answered on this page itself: captured state keyed to a renamed component or field is silently skipped, per the rename landmine above. The policy that acts on it, including why the re-bake ladder must not run before the skip log exists, is on [Drydock Durability Design](Drydock-Durability-Design).
 

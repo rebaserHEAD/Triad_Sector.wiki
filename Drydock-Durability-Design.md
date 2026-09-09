@@ -1,5 +1,5 @@
-**Status:** published
-**Verified:** 2026-08-26 against `feat/triad-drydock-system` @ `3ba069f90f` for this fork's side; the mechanisms are read from the reference implementation, see Verification status
+**Status:** committed
+**Verified:** 2026-09-09 against `feat/triad-drydock-system` @ `4d9fdcea07`, engine pin now 289.0.2; the mechanisms are built here rather than read from the reference implementation, see Verification status. Earlier claims keep their 2026-08-26 stamp @ `3ba069f90f`
 **Scope:** what a stored ship is guaranteed, how the system behaves when something goes wrong, and the gaps that need closing before release. The ordered phases are on [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design). Server backups, database administration and hosting are out of scope.
 
 A ship is somebody's creation and they take it personally. Once this ships we are making a promise we cannot walk back, so this page states exactly what the promise is, what backs it, and where it currently stops short.
@@ -142,7 +142,7 @@ Testing this ladder does not need an upstream pull, and deliberately avoids one.
 
 That imposes one design constraint worth stating before any of it is written. **Drift inputs are parameters, not ambient state.** The tier 1 transform takes a blob and a mapping table and returns a blob. The detector takes a blob, a format window and a known-id set. Neither reaches for the prototype manager or the loaded migration files on its own. Production calls them with the real values, tests call them with synthetic ones, and the whole matrix becomes ordinary unit testing: a rename, a delete, an id that never existed, and a format version sitting on each edge of the loader window. Written the other way, with the transform reading ambient state, the only way to test a rename is to perform one, which means merging upstream to get test coverage.
 
-The one channel this cannot simulate is a real engine format change, and it does not have to: that arrives with the engine pin bump, which carries its own audit. Drydock work stays on 287 throughout.
+The one channel this cannot simulate is a real engine format change, and it does not have to: that arrives with the engine pin bump, which carries its own audit. Drydock work stayed on 287 while this was written; **the pin moved to 289.0.2 on 2026-09-05 and the branch crossed it.** The audit found the map format is 7 on both pins, so no stored blob was touched and the re-bake rule was not triggered, which is the first real exercise of this section's reasoning and it held.
 
 ### What this costs up front
 
@@ -304,7 +304,9 @@ That answers **added** and **removed** exactly, per container, which is where lo
 
 **Measured, on this fork, 2026-08-25 against the same commit.** The migration prior art behind the ladder: `MapMigrationSystem` subscribes to `BeforeEntityReadEvent` and applies four mapping files, `migration.yml`, `nf_migration.yml`, `mono_migration.yml` and `triad_migration.yml`, rewriting or deleting prototype ids before each entity is read, so any blob loaded through the standard loader gets renames and deletions applied without this design lifting a finger. Also read the same day, from the reference implementation: the fingerprint hashes the sorted prototype ids **the blob itself references**, per ship, not the global registry, which is what makes the post-mapping comparison and the "additions are invisible" property possible.
 
-**Read from the reference implementation, not present in this fork.** Every mechanism in the guarantees table, the ladder's exact fallback conditions, the two-tier validation diff, and the transaction boundary around pruning.
+**Built here, verified 2026-09-09 against `feat/triad-drydock-system` @ `4d9fdcea07`,** superseding the block that said these were read from the reference implementation and not present in this fork. The guarantees table's mechanisms, the two-tier validation diff and the transaction boundary around pruning are implemented in `Content.Server/_Triad/Drydock/`. **The re-bake ladder is the exception: provisioned, not built.** The schema carries everything it needs, a `rebake_version` column, a `SystemRebake` revision kind and a `Rebake` audit action, and the filing path writes them, but nothing runs a ladder. Neither tier exists, so the fallback conditions are still design rather than code. The 289 pin bump did not need it, which is the only reason that has not yet cost anything.
+
+**Measured since, and worth recording as durability evidence.** The validation backstop earned itself twice over. It caught a store that would have been refused non-deterministically per ship because the live-side count included entities the serializer never writes, and separately the fidelity layer was found dirtying non-networked components, which tripped a debug assert inside the capture and aborted the store outright on a development server. Both were found by this fork's own tests rather than in play, which is the direction this page argues for.
 
 **Reasoned, not measured.** That three revisions is a thin net. Nobody has measured how often a store produces a revision that later fails to load, and the validation backstop exists specifically to make that rare. The concern is the interaction, not an observed failure rate.
 
