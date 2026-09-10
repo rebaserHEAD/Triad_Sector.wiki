@@ -1,5 +1,5 @@
 **Status:** published
-**Verified:** 2026-09-10 against `feat/drydock-freeze-and-slice` @ `ea865cc5e3`, engine pin 289.0.2 (`RobustToolbox/MSBuild/Robust.Engine.Version.props`). Every call site, refusal reason and predicate named here was read from that tree. Nothing on this page is built
+**Verified:** 2026-09-10 against `feat/triad-drydock-system` @ `ea865cc5e3`, engine pin 289.0.2 (`RobustToolbox/MSBuild/Robust.Engine.Version.props`). Every call site, refusal reason and predicate named here was read from that tree. Nothing on this page is built
 **Scope:** what happens to a ship that is still in the world when it should not be: the impound holding area, its three triggers, the fee and the two ways out, and the round-end sweep that fills it. The store pipeline's phase ordering is on [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design) and the private-map freeze it runs inside is on [Drydock Freeze and Slice Design](Drydock-Freeze-and-Slice-Design). Out of scope: the grid-split subscriber, which decides which fragment is the ship before any of this runs
 
 A ship left in the world at the end of a round is currently a manual decision per hull, and an admin has one lever for freezing a ship they need to look at. This replaces both with one holding area: a ship that did not come home is taken from the world, parked outside the owner's berths, and released back to them for a fee. `Hold` becomes `Impound` and gains a place to put the ship, a price, and a rule that fills it without an admin present.
@@ -187,7 +187,7 @@ Existing knobs the sweep reads: `triad.drydock.enabled`, `triad.drydock.read_onl
 
 ## Verification status
 
-- Every refusal reason, predicate and call site named here was read from `feat/drydock-freeze-and-slice` @ `ea865cc5e3` on 2026-09-10.
+- Every refusal reason, predicate and call site named here was read from `feat/triad-drydock-system` @ `ea865cc5e3` on 2026-09-10.
 - The thirteen `Investigating` sites are an exact reference count, not an estimate.
 - Store timings are the freeze-and-slice measurements, which are DebugOpt: absolute values are pessimistic and the ratios are the point.
 - **Not verified:** nothing on this page is built. The bus-stop list has not been queried from the sweep's position in the tick, the restart hold has not been written, and no fixture exists for any of it.

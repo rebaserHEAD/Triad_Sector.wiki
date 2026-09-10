@@ -1,5 +1,5 @@
 **Status:** discussion
-**Verified:** 2026-09-09 against `feat/drydock-freeze-and-slice`, engine pin 289.0.2. Every timing and every leak on this page comes from a local run of `DrydockFreezeCostTest` on 16 roster hulls and of `DrydockStoreTimingLocalTest.CompareSlicedAgainstUnsliced` on four, not from reading the code
+**Verified:** 2026-09-09 against `feat/triad-drydock-system` (which absorbed it on 2026-09-10), engine pin 289.0.2. Every timing and every leak on this page comes from a local run of `DrydockFreezeCostTest` on 16 roster hulls and of `DrydockStoreTimingLocalTest.CompareSlicedAgainstUnsliced` on four, not from reading the code
 **Scope:** moving a ship onto a private paused map before the store takes it apart, what that costs, and what it lets the store and retrieve paths stop defending against. The phase ordering itself is on [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design); what a stored ship is guaranteed is on [Drydock Durability Design](Drydock-Durability-Design).
 
 A store spends about 2.1 s on the server main thread, and it spends all of it on a ship that is still in the world, still simulating, still visible, and still being sent to every client that can see it. The proposal is to move the ship onto a private paused map first, so the disassembly happens somewhere nobody can see, nothing can reach, and nothing can change. Freezing costs about 3 ms and is measurably state-preserving.
@@ -98,7 +98,7 @@ Pausing is a **precondition for slicing retrieve**, not an independent fix. The 
 
 ## What slicing actually bought
 
-Built on `feat/drydock-freeze-and-slice` and measured on 2026-09-09 by `DrydockStoreTimingLocalTest.CompareSlicedAgainstUnsliced`, which runs both arms against the same hulls in the same server, three repeats each, and times both with the same instrument. Worst tick in milliseconds, DebugOpt:
+Built on `feat/triad-drydock-system` and measured on 2026-09-09 by `DrydockStoreTimingLocalTest.CompareSlicedAgainstUnsliced`, which runs both arms against the same hulls in the same server, three repeats each, and times both with the same instrument. Worst tick in milliseconds, DebugOpt:
 
 | Vessel | Unsliced min | Unsliced median | Unsliced max | Sliced min | Sliced median | Sliced max |
 |---|---|---|---|---|---|---|
@@ -138,7 +138,7 @@ Per phase, on the sliced arm, the worst any single tick paid (`triad.drydock.tic
 - Frozen ships hold still: asserted on those 16 hulls after the enumerator fix, with the live-map drift (46 to 240 changed lines) as the control that the comparison means something.
 - Validate stage split: measured on six hulls, `DrydockValidateStagesTest`.
 - The enumerator fix: power suite 21 of 21, drydock roster round trip passes in isolation.
-- Slicing built and green: the drydock suite is 80 of 80 on `feat/drydock-freeze-and-slice`, over two consecutive full runs.
+- Slicing built and green: the drydock suite is 80 of 80 on `feat/triad-drydock-system`, over two consecutive full runs.
 - Worst-tick comparison: four hulls, three repeats, both arms on one instrument, cross-checked against the pipeline's own per-tick accounting, which agreed to within 1 ms on every hull.
 - **Not verified:** nothing here has been play-tested, and the departure effect has not been seen in game. The numbers above are DebugOpt, so the absolute values are pessimistic and the ratio is the point. Four un-yieldable blocks found during the measurement have no spans of their own yet and are unmeasured: the gate-tail reparent, `AppraiseHull`, `GenerateRepairData` and `InitializeNewStation`.
 
