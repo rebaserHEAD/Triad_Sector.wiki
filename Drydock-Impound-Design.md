@@ -126,6 +126,16 @@ The hold belongs **inside `RestartRound()`**, not at a call site. Three separate
 
 The sweep writes an audit row per ship whatever the outcome, carrying the verdict. That row is what makes the table above readable by an admin instead of inferable.
 
+## Every player decision is reversible by an admin
+
+This is the rule that indefinite retention buys, and it is worth stating on its own because it is the reason the retention policy is not merely generous storage.
+
+Nothing a player does here destroys data. Abandon, sell and redeem all leave every revision in place, so an admin holds the ship's most recent state no matter which button its owner pressed. That makes any player-side decision an admin can undo, and the panel already proves the pattern: `drydock-admin-restore-from-sale` reads "undo the sale: the ship returns to a berth, and by default the price is taken back from the owner", with `SaleReversed` on the timeline. Reversing an abandon is the same move with less arithmetic, because abandon moved no money.
+
+For that to hold, the impound fields must **persist through every exit** rather than being cleared on the way out. A row that left the holding area keeps its fee, reason and lock until the next impound overwrites them, so a reversal has something to restore to and the timeline can still say what the ship was taken for.
+
+> **Important:** reversible in fact, final in the interface. The player-facing dialog keeps sell's "Cannot be undone." wording, and no surface advertises that an admin can undo it. The fee exists to discourage spurious restoration requests, and a UI that tells every player their decisions are negotiable spends exactly that. Admins get a safety net; players get a decision.
+
 ## Locked decisions
 
 | Decision | Why |
@@ -142,6 +152,8 @@ The sweep writes an audit row per ship whatever the outcome, carrying the verdic
 | The sweep respects `triad.drydock.read_only` | Read-only exists to stop a build we do not trust from writing revisions. Writing twenty of them from that build is worse than losing a round nobody was keeping |
 | Nothing in the holding area expires | An impounded ship holds no berth and costs nobody anything to sit there. A deadline would destroy ships to solve a problem that does not exist |
 | No terminal state ever prunes revisions | A player may ask for a restoration much later with a good reason. A blob is cheap next to not having one |
+| Every player decision is reversible by an admin | Retention is what makes it true, and the sale reversal is the existing precedent. The interface still says final |
+| Impound fields persist through every exit | A reversal needs something to restore to, and the timeline needs to keep saying what the ship was taken for |
 | Abandon is an exit, and it pays nothing | It is the answer to "I will not pay the fee", not a sale. Paying for it would make impound a way to cash out a ship you could not reach |
 | Abandon is name-typed, and refused on a locked ship | Same bar as sell, because it is equally irreversible for the player. Locked ships are exempt so an owner cannot end an adjudication from their side |
 | The fee is a sink until the economy update | It is owed to the Triad Frontier Administration, which has nowhere to receive it yet. A stub with a named seam beats a fake destination |
@@ -160,7 +172,7 @@ The sweep writes an audit row per ship whatever the outcome, carrying the verdic
 
 ## Schema and knobs
 
-New on `DrydockShip`: the fee, the reason, and the redeemable flag. `StateChangedAt` already carries when and the audit row already carries who, so neither needs a column.
+New on `DrydockShip`: the fee, the reason, and the redeemable flag. `StateChangedAt` already carries when and the audit row already carries who, so neither needs a column. None of the three is cleared on the way out of the holding area; the next impound overwrites them.
 
 `DrydockShipState` gains `Impounded`, `Destroyed` and `Abandoned`. `DrydockAuditAction` is explicitly numbered and its next free value is 26, so the new actions take 26 upward. A migration is needed on both providers, plus both model snapshots.
 
@@ -187,7 +199,7 @@ Existing knobs the sweep reads: `triad.drydock.enabled`, `triad.drydock.read_onl
 
 **What is the sweep's ceiling, in seconds?** It has to exceed the worst plausible drain and stay under whatever patience the watchdog process has for a server that will not restart.
 
-**Should the admin panel be able to reverse an abandon?** The revisions are all there and `Restore` already covers rebuilding a ship judged lost, so mechanically nothing is missing. The question is whether a player who typed their ship's name to confirm should be able to talk their way out of it, and that is a policy call rather than a build one.
+**Where should an un-abandon land?** Back to `Impounded` with its fee intact is the true undo, and an admin who wants to be generous then releases it to a berth for nothing using the control that already exists. The alternative, landing it straight in a berth, folds two decisions into one button and makes the admin's generosity implicit rather than chosen. Recommended but not settled.
 
 ## Upstream surface
 
