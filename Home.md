@@ -46,6 +46,7 @@ Pages are grouped by kind, and each one opens with a status line saying how far 
 - [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design) - both paths in the order they run, the two tiers, and the rule that fixes which step goes where
 - [Drydock State Fidelity Design](Drydock-State-Fidelity-Design) - how state the engine serializer cannot write survives a store and retrieve, and why the allow-list shrinks
 - [Drydock Freeze and Slice Design](Drydock-Freeze-and-Slice-Design) - moving a ship onto a private paused map before the store takes it apart, what that costs, and the pause leak the sweep found
+- [Drydock Impound Design](Drydock-Impound-Design) - what happens to a ship left in the world when the round ends: the holding area that replaces hold, the fee to get it back, and the four verdicts that split today's stranded list
 - [Ship Save Retirement Design](Ship-Save-Retirement-Design) - the order ship saving and tamper protection come out in, and what was deliberately left in place
 - [Market Data System Design](Market-Data-System-Design) - recording every currency transaction on the server: the nineteen capture points, the currency roster, and why the economy remembers wallets but forgets prices
 - [RPD Placement Parity Design](RPD-Placement-Parity-Design) - the five gaps between RPD and hand placement, the fix for each, and the tests that hold them

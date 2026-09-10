@@ -1,0 +1,172 @@
+**Status:** published
+**Verified:** 2026-09-10 against `feat/drydock-freeze-and-slice` @ `ea865cc5e3`, engine pin 289.0.2 (`RobustToolbox/MSBuild/Robust.Engine.Version.props`). Every call site, refusal reason and predicate named here was read from that tree. Nothing on this page is built
+**Scope:** what happens to a ship that is still in the world when it should not be: the impound holding area, its three triggers, the fee and the two ways out, and the round-end sweep that fills it. The store pipeline's phase ordering is on [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design) and the private-map freeze it runs inside is on [Drydock Freeze and Slice Design](Drydock-Freeze-and-Slice-Design). Out of scope: the grid-split subscriber, which decides which fragment is the ship before any of this runs
+
+A ship left in the world at the end of a round is currently a manual decision per hull, and an admin has one lever for freezing a ship they need to look at. This replaces both with one holding area: a ship that did not come home is taken from the world, parked outside the owner's berths, and released back to them for a fee. `Hold` becomes `Impound` and gains a place to put the ship, a price, and a rule that fills it without an admin present.
+
+## Why hold is the problem
+
+Two mechanisms do one job today, and they cost very different amounts.
+
+`Held` is a value of `DrydockShipState`, so every guard that already reads `ship.State != DrydockShipState.Stored` refuses a held ship for nothing. `Investigating` is a `bool` column on `DrydockShip`, orthogonal to state, read at thirteen non-test sites. Every store guard is the same shape:
+
+```csharp
+if (ship.State != DrydockShipState.Stored || ship.Investigating)
+    return DrydockBerthResult.WrongState;
+```
+
+The left half already refuses a held ship. The right half is a clause every current verb carries and every future verb has to remember, and forgetting it fails open. The only thing the flag does that the state does not is hide the ship from its owner's console, which is a covert admin action on a player's property and not a capability worth thirteen call sites.
+
+> **Important:** `Held` also has no location. `TrySetState` deliberately preserves `CheckedOutRoundId` so a release can send the ship back to `CheckedOut`, which means a held ship can be frozen while its hull is still flying around. Impound removes that state entirely. There is no impounded-while-flying.
+
+## Impound, and the three triggers
+
+An impounded ship is **out of the owner's berths**. It sits in a system holding area, not a `DrydockBerth` row, and `BerthId` clears while `LastBerthId` remembers where it was. That is load-bearing: the way out requires a free berth of the right class, and a ship still holding its own berth would satisfy that for free.
+
+Three things impound a ship. Two of them act on a live grid and run the same pipeline.
+
+| Trigger | Acts on | Criterion | Fee |
+|---|---|---|---|
+| Round-end sweep | Hull still in the world when the round ends | Applied | 50% of appraisal (`triad.drydock.impound_round_end_fraction`) |
+| Admin, ship live | Any hull, mid-round | **Skipped** | Set by the admin at the time |
+| Admin, ship stored | A row in a berth | Not applicable | Set by the admin at the time |
+
+The admin button is a ripcord. It answers "something is wrong with this hull" and "a player told us in AHelp that they have to leave," and both cases want the ship taken now regardless of what state it is in. Gating it would add an admin decision to reduce an admin decision.
+
+The third trigger deserves separating because it costs nothing like the other two. Impounding a stored ship touches no grid at all: it is `TrySetState(expected: Stored, target: Impounded)`, clear the berth, write the impound fields. One transaction. Impounding a live ship runs the whole freeze and store, which is seconds.
+
+## The forced store
+
+The two live triggers run the ordinary store pipeline with three changes. Everything else, including both failure gates, is untouched.
+
+| Demand | Impound |
+|---|---|
+| `NoBerth`, `BerthTooSmall`, `BerthOccupied` | **Dropped.** The holding area is not a berth |
+| `HazardAboard` | **Purged before the check**, so the existing gate passes |
+| `OrganicsAboard` | **Evicts and continues**, at all three gates |
+| `InProgress` | Skipped, the ship is already storing |
+| `Cancelled` | The sweep holds the restart, see below |
+| `SerializeFailed` | Cannot be forced |
+| `ValidationFailed` | **Must never be forced** |
+
+**Hazards are deleted, not refused.** `HasHazardAboard` runs three queries: `NukeComponent` with `Status == NukeStatus.ARMED`, any `ActiveTimerTriggerComponent`, and any `SingularityComponent`. Armed nukes and singularities are deleted outright. The timer query is the odd one, because `ActiveTimerTriggerComponent` is not a hazard component: the trigger system adds it to anything with a running countdown, so deleting every carrier would take innocuous hardware with it. The reason it blocks at all is narrow, that a countdown is an ordinary data field which would resume on thaw, so **stripping the component** cancels the countdown and keeps the object.
+
+Deleting the singularity buys something beyond the impound. `EventHorizonSystem.ConsumeTiles` drives `AutomaticAtmosSystem.OnTileChanged` into adding `GridAtmosphereComponent` mid-batch, and `InvalidateAllTiles` then enumerates a transiently empty chunk and throws `DebugAssertException`. It is compiled out in `FULL_RELEASE`, so it kills dev builds only, and a singularity riding a hull onto a freshly created staging map is a good way to reach it.
+
+**Minds are relocated, not deleted.** `ShipyardSystem.FoundOrganics` returns the first child that is not a ghost, carries a mind, and either has a live session or is not physically dead. That set is connected players, SSD bodies, and living mind-carrying NPCs. All three move to a bus stop from `PublicTransitSystem`, which already maintains a live list and prunes it when a stop is deleted in-game. Nothing without a mind ever blocked a store, so nothing without a mind needs handling.
+
+> **Important:** there are three `FoundOrganics` calls in `DrydockSystem.cs`, not one, and they exist because somebody can walk aboard mid-pipeline. In impound mode each one relocates what it finds and continues rather than returning `OrganicsAboard`. Patching only the first leaves two gates that still refuse.
+
+The eviction is the behaviour the gate's own comment has been waiting for: "Relocating loose occupants onto the docked station is the eventual behaviour; until that exists this refuses, which is the safe direction to be stricter in."
+
+## Four verdicts for a ship that did not come home
+
+Today `Stranded` means "checked out in a round that is over," which puts the player who ran out of time in the same bucket as the ship whose document would not write. Splitting it is most of the value here, because each bucket then carries its own remedy and an admin does not have to work out which case they are looking at.
+
+| Verdict | Cause | Remedy |
+|---|---|---|
+| **Impounded** | The hull could have got itself home and did not | Owner pays the fee |
+| **Destroyed** | The hull could not have got itself home | Admin `Restore` from a kept revision, by hand |
+| **Stranded** | It could have, the save failed | Admin restores, free |
+| No sweep row at all | The server never reached round end | Admin restores, free |
+
+The criterion separating the first two is deliberately small: **a piloting console (`ShuttleConsoleComponent`) and at least one dock (`DockingComponent`, YAML name `Docking`)**. Not `CargoShuttleConsoleComponent` or `EmergencyShuttleConsoleComponent`, which also exist.
+
+Read it as "could this hull have saved itself", not as "is this a ship". The distinction matters because [Drydock System Design](Drydock-System-Design) locks the opposite-sounding rule on 2026-08-25: with no console surviving a grid split, "a store is still allowed, since a hull that lost its console is still somebody's ship". Both are true at once. A store runs from the **station's** shipyard console against a docked hull, refusing with `shipyard-console-store-not-docked`, so a console-less hull is storable if the owner gets it home. The criterion only ever decides what the sweep does for an owner who did not.
+
+> **Note:** `Destroyed` means the hull is gone, not the data. Revisions survive under `triad.drydock.keep_blobs` (3), and the panel's existing `Restore` verb covers it, documented as "an admin rebuilt a ship judged lost. Always a human decision, never a rule." A player griefed out of their airlocks has a path; it is just not automatic and not free by rule.
+
+The last row falls out for nothing. If the server dies mid-round the sweep never runs, so the absence of a sweep row is itself the signal, and it is a system failure too.
+
+## The fee
+
+A percentage of the ship's appraisal, clamped so it can never exceed it. Zero is legal.
+
+**Frozen at impound.** `AppraisedValue` lives on `DrydockRevision`, per revision, so both a frozen and a recomputed fee are possible. The player is quoted a number when the ship is taken, and a later re-appraisal must not move a debt they have already been shown.
+
+**Paid from the owner's selected character**, matching the sale-reversal path, which withdraws from the same place.
+
+**Redeemable or locked is a separate flag**, set by the admin at impound, and it is not inferable from the fee. The AHelp case wants a zero fee that releases itself: a player leaves, an admin parks the ship, they pull it out free next round. The something-is-wrong case wants the opposite, frozen until an admin says otherwise, fee irrelevant. Same state, opposite redemption rules, so the flag has to be explicit.
+
+## Getting a ship back
+
+**The owner pays.** An Impounded section renders above the berth list on the shipyard console, laid out like the escrow card. Each row carries the ship, the reason, the fee, and a berth picker below the pay button listing only free berths of the owner's that fit the class. Paying requires all three of `redeemable`, a balance that covers the fee, and a picked berth. On success the transition is `TrySetState(expected: Impounded, target: Stored)` with the picked `BerthId`, which is also what settles a double click, since the expected-state check arbitrates in the database.
+
+A locked ship still shows, with its reason and no pay button. No fitting berth means an empty picker and a disabled button, and the existing buy and upgrade flows are the answer.
+
+**Or an admin releases it.** This is already built. `drydock-admin-restore-to` reads "put a ship that is out or held back into one of the owner's berths. Refused while a live grid still carries it this round", which is this workflow exactly. No fee, no payment, and `Grant berth` is beside it for an owner with no room. Its live-grid guard stops mattering for free, because impound removes the hull before the row ever reads `Impounded`.
+
+## The round-end sweep
+
+Warnings run during the round-end countdown, on the clock players already watch: any ship still out will be impounded.
+
+The round ends, the sweep queries ships where `State == DrydockShipState.CheckedOut` and `CheckedOutRoundId` is the round that just finished, and works through them. `triad.drydock.sliced_serialize` goes **off** for the sweep, because slicing exists to protect bystanders from tick hitches and costs roughly twice the total wall time to do it. There are no bystanders left and the restart is waiting.
+
+`game.round_restart_time` is 120 s by default (`Content.Shared/CCVar/CCVars.Game.cs`) and nothing in the tree overrides it for this fork; the only setter anywhere is Wizden's `Resources/ConfigPresets/WizardsDen/salamander.toml` at 300. So the window already exists.
+
+> **Important:** the sweep must not simply trust that window. A capital hull is seconds of store, not one: capture measured 857 ms after memoization, validate about 1250 ms, serialize about a second. Twenty ships fits inside 120 s until the night it does not, and what happens then is the restart truncating the sweep, which is the `Cancelled` failure arriving by another door. Hold the restart until the sweep drains, with a ceiling.
+
+The hold belongs **inside `RestartRound()`**, not at a call site. Three separate things call it: `Content.Server/GameTicking/GameTicker.RoundFlow.cs` line 473, `MaxTimeRestartRuleSystem`, and `InactivityTimeRestartRuleSystem`, the last two on their own `Timer.Spawn`. Guarding one leaves two that can still pull the rug mid-sweep.
+
+The sweep writes an audit row per ship whatever the outcome, carrying the verdict. That row is what makes the table above readable by an admin instead of inferable.
+
+## Locked decisions
+
+| Decision | Why |
+|---|---|
+| Impound replaces `Held` entirely | One freeze mechanism, and it is the one that costs nothing per verb |
+| An impounded ship holds no berth | Otherwise the redemption gate is satisfied for free |
+| No impounded-while-flying state | The hull is always saved and parked first, which is what `Held` never did |
+| The admin trigger skips the criterion | It is a ripcord; gating it adds the decision it exists to remove |
+| The criterion is console plus dock | Deliberately small, and it reads as "could it have saved itself" |
+| The fee freezes at impound | A quoted debt must not move under the player |
+| Redeemable is a flag, not a fee of zero | AHelp and adjudication want opposite behaviour at the same fee |
+| Minds relocate, hardware is deleted | An SSD body is somebody's character |
+| `Investigating` is retired | Thirteen call sites for a covert freeze the state already provides |
+| The sweep respects `triad.drydock.read_only` | Read-only exists to stop a build we do not trust from writing revisions. Writing twenty of them from that build is worse than losing a round nobody was keeping |
+
+## Rejected, with the reason
+
+**Retiring `Held` and `Investigating` together, adding nothing.** It leaves `Delete ship record` as the only lever for "stop this, I need to look at it", which is destructive and has no undo. That is a worse panel, not a leaner one.
+
+**Keeping `Investigating` alongside impound.** Thirteen call sites and a column across both providers, to do what one enum value already does. Its one distinct capability, hiding a ship from its owner, is a covert action on a player's property that nobody asked for.
+
+**Raising `game.round_restart_time` to cover the sweep.** A flat multi-minute delay taxes every round, including the ones with no ship out, and still truncates the sweep on the night it runs long.
+
+**Removing the retired audit enum members.** `DrydockAuditAction` is explicitly numbered and stored as an `int`. `Hold = 6`, `Release = 7`, `InvestigationOpened = 15` and `InvestigationClosed = 16` are held by rows that already exist. Delete the members and `action.ToString()` yields "15", the `drydock-admin-action-15` lookup misses, and old timelines render broken keys. The members and their `.ftl` labels stay; only the ability to write them goes.
+
+**Deleting every `ActiveTimerTriggerComponent` carrier.** Wider than the problem. Stripping the component cancels the countdown, which is the entire reason the gate exists.
+
+## Schema and knobs
+
+New on `DrydockShip`: the fee, the reason, and the redeemable flag. `StateChangedAt` already carries when and the audit row already carries who, so neither needs a column.
+
+`DrydockShipState` gains `Impounded` and `Destroyed`. `DrydockAuditAction` is explicitly numbered and its next free value is 26, so the new actions take 26 upward. A migration is needed on both providers, plus both model snapshots.
+
+New cvars alongside the twelve existing `triad.drydock.*`:
+
+| Cvar | Default | What it does |
+|---|---|---|
+| `triad.drydock.impound_round_end_fraction` | 0.5 | Fraction of appraisal the sweep charges |
+| `triad.drydock.impound_restart_ceiling_seconds` | to be picked | How long the sweep may hold the restart |
+
+Existing knobs the sweep reads: `triad.drydock.enabled`, `triad.drydock.read_only`, `triad.drydock.sliced_serialize`, `triad.drydock.tick_budget_ms`, `game.round_restart_time`.
+
+## Verification status
+
+- Every refusal reason, predicate and call site named here was read from `feat/drydock-freeze-and-slice` @ `ea865cc5e3` on 2026-09-10.
+- The thirteen `Investigating` sites are an exact reference count, not an estimate.
+- Store timings are the freeze-and-slice measurements, which are DebugOpt: absolute values are pessimistic and the ratios are the point.
+- **Not verified:** nothing on this page is built. The bus-stop list has not been queried from the sweep's position in the tick, the restart hold has not been written, and no fixture exists for any of it.
+- **Unverified static analysis:** that no fork subclasses `ShuttleConsoleComponent` in a way the criterion should also accept. Confirm before wiring the test.
+
+## Open questions
+
+- Does an unredeemed ship expire? Nothing moves it out of the holding area today, so the lot grows without bound.
+- Does `triad.drydock.slice_watchdog_seconds` (120) fire against an unsliced sweep store? Same duration as the restart window, which is uncomfortably close.
+- Where does the fee go: a sink, or a station or faction account? The persistent economy work has an opinion here.
+- Should `Destroyed` prune its revisions on a schedule, or keep them under `triad.drydock.keep_blobs` forever?
+
+## Upstream surface
+
+None. Every piece this needs is already public or already ours. The eviction uses `PublicTransitSystem`, which is Frontier content we carry; the restart hold is a fork-side change to `GameTicker`, which is upstream content and wants a `// Triad:` marker with the original commented out.
