@@ -1,5 +1,5 @@
 **Status:** discussion
-**Verified:** 2026-09-09 against `feat/triad-drydock-system` @ `0b02266417`, engine pin 289.0.2. Every timing and every leak on this page comes from `Content.IntegrationTests/Tests/_Triad/Drydock/DrydockFreezeCostTest.cs` run locally on 16 roster hulls, not from reading the code
+**Verified:** 2026-09-09 against `feat/drydock-freeze-and-slice`, engine pin 289.0.2. Every timing and every leak on this page comes from a local run of `DrydockFreezeCostTest` on 16 roster hulls and of `DrydockStoreTimingLocalTest.CompareSlicedAgainstUnsliced` on four, not from reading the code
 **Scope:** moving a ship onto a private paused map before the store takes it apart, what that costs, and what it lets the store and retrieve paths stop defending against. The phase ordering itself is on [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design); what a stored ship is guaranteed is on [Drydock Durability Design](Drydock-Durability-Design).
 
 A store spends about 2.1 s on the server main thread, and it spends all of it on a ship that is still in the world, still simulating, still visible, and still being sent to every client that can see it. The proposal is to move the ship onto a private paused map first, so the disassembly happens somewhere nobody can see, nothing can reach, and nothing can change. Freezing costs about 3 ms and is measurably state-preserving.
@@ -76,7 +76,7 @@ This is the decision the page most wants a reader to take away.
 
 **The freeze alone** costs about 3 ms and delivers the unobservable disassembly, the zero-viewer network cost, the deleted insertion blocker and the deleted boarding race. It adds no new failure modes beyond the staging map lifecycle and a move-back on unwind. The 2.1 s hitch remains.
 
-**The slicing** is a second step with its own costs. It does not reduce work: 2.9 s of round trip stays 2.9 s, spread across ticks. The store's serialize can be sliced per entity because `EntitySerializer.SerializeEntity` is public, but the deserialize inside validate can only be sliced at stage granularity, because `EntityDeserializer` exposes `TryProcessData`, `CreateEntities`, `StartEntities` and `AssignMapIds` while the per-entity loops inside them are private. Validate's largest indivisible slice stays around 40 percent.
+**The slicing** is a second step with its own costs. It does not reduce work: the round trip takes as long as it did, spread across ticks. It is now built and measured, and the measurement is below.
 
 The store is already an `async Task` whose continuations resume on the main thread through `RobustSynchronizationContext`, so slicing is `await NextTick()` inserted between slices rather than a rewrite into a state machine.
 
@@ -96,17 +96,55 @@ Pausing is a **precondition for slicing retrieve**, not an independent fix. The 
 
 **Tick throttling either path.** Rejected: throttling paces repeated work, and a store is one-shot.
 
+## What slicing actually bought
+
+Built on `feat/drydock-freeze-and-slice` and measured on 2026-09-09 by `DrydockStoreTimingLocalTest.CompareSlicedAgainstUnsliced`, which runs both arms against the same hulls in the same server, three repeats each, and times both with the same instrument. Worst tick in milliseconds, DebugOpt:
+
+| Vessel | Unsliced min | Unsliced median | Unsliced max | Sliced min | Sliced median | Sliced max |
+|---|---|---|---|---|---|---|
+| Kestrel | 654 | 759 | 992 | 338 | 388 | 402 |
+| Prospector | 1465 | 2156 | 3182 | 943 | 1010 | 1254 |
+| Windreign | 1477 | 1480 | 2333 | 959 | 970 | 1017 |
+| Zeros | 1221 | 1853 | 1917 | 798 | 862 | 874 |
+
+About half the worst tick at the median, and the tail collapses hardest: Prospector's worst case goes from 3182 ms to 1254 ms. The spread matters as much as the peak, because an unsliced store's cost swings by a factor of two between runs and a sliced one does not.
+
+Per phase, on the sliced arm, the worst any single tick paid (`triad.drydock.tick_budget_ms` = 2):
+
+| Phase | Worst tick (ms) |
+|---|---|
+| Validate | 1253 |
+| Serialize | 1007 |
+| Sidecars | 679 |
+| Appraise | 28 |
+| Gate | 15 |
+| Drift | 12 |
+| Commit | 10 |
+| Capture | 10 |
+| Manifest | 9 |
+| Strip, Freeze, Hash, Compress, Purge, Prepare | under 3 each |
+
+> **Important:** every phase the budget cvar governs is already at or under 28 ms, and most are under 3 ms. The entire remaining hitch is three rows, and the largest of them is a self-check rather than work the stored ship needs.
+
+`Validate` is `DetectRoundTripMismatch`: a scratch load of the document, two prototype tallies and an immediate delete of a complete duplicate hull, all in one run with no suspension between them. The nightly roster sweep catches the same class of bug offline, on a copy of the fleet, with nobody in the round. Putting it behind a cvar defaulted off on the live box would take the worst tick from about 1254 ms to about 1007 ms for one cvar, at the cost of the gate that protects a player's ship from a bad write. That is the open decision, and it is now priced.
+
+`Serialize` is the floor under whatever is left, and it needs an upstream change: `EntitySerializer.Truncate` is `{ get; private set; }`, assigned only inside the two `SerializeEntityRecursive` overloads, so a content-side batched serialize cannot work. `SerializationOptions.ErrorOnOrphan` was checked and is not a workaround: the orphan gate fires on every reference to the truncated parent. The coherent upstream ask is a `SerializeEntityRecursive(root, batch)` overload.
+
+`Sidecars` is ours, and its floor is a pre-phase whole-server `AllEntityQuery` snapshot rather than the sliced loop, so scoping that query to the grid is a fork-side fix.
+
 ## Verification status
 
 - Freeze cost and document delta: measured on 16 roster hulls, `DrydockFreezeCostTest`.
 - Frozen ships hold still: asserted on those 16 hulls after the enumerator fix, with the live-map drift (46 to 240 changed lines) as the control that the comparison means something.
 - Validate stage split: measured on six hulls, `DrydockValidateStagesTest`.
 - The enumerator fix: power suite 21 of 21, drydock roster round trip passes in isolation.
-- **Not verified:** nothing here has been play-tested, no slicing exists, and the departure effect has not been built or seen in game.
+- Slicing built and green: the drydock suite is 80 of 80 on `feat/drydock-freeze-and-slice`, over two consecutive full runs.
+- Worst-tick comparison: four hulls, three repeats, both arms on one instrument, cross-checked against the pipeline's own per-tick accounting, which agreed to within 1 ms on every hull.
+- **Not verified:** nothing here has been play-tested, and the departure effect has not been seen in game. The numbers above are DebugOpt, so the absolute values are pessimistic and the ratio is the point. Four un-yieldable blocks found during the measurement have no spans of their own yet and are unmeasured: the gate-tail reparent, `AppraiseHull`, `GenerateRepairData` and `InitializeNewStation`.
 
 ## Open questions
 
-- Freeze only, or freeze and then slice? The freeze pays for itself without the slicing.
+- Should `DetectRoundTripMismatch` move behind a cvar, defaulted off live? Priced above at roughly 250 ms of worst tick.
 - One staging map reused across stores, or one per store?
 - Does a ship shield entity survive to the freeze, given `AddGlobalOverride` bypasses PVS? Shields are `save: false` with unsaved linkage, so this is a check rather than an expected problem.
 - How long should the faked departure window be, and should it match `DefaultStartupTime`?
