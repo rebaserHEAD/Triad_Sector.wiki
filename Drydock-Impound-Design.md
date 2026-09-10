@@ -74,7 +74,7 @@ The criterion separating the first two is deliberately small: **a piloting conso
 
 Read it as "could this hull have saved itself", not as "is this a ship". The distinction matters because [Drydock System Design](Drydock-System-Design) locks the opposite-sounding rule on 2026-08-25: with no console surviving a grid split, "a store is still allowed, since a hull that lost its console is still somebody's ship". Both are true at once. A store runs from the **station's** shipyard console against a docked hull, refusing with `shipyard-console-store-not-docked`, so a console-less hull is storable if the owner gets it home. The criterion only ever decides what the sweep does for an owner who did not.
 
-> **Note:** `Destroyed` means the hull is gone, not the data, and its revisions are **not** pruned. The ordinary `triad.drydock.keep_blobs` (3) ladder does not reclaim them, because a player may turn up later with a very good reason to ask for the ship back and the panel's existing `Restore` verb is the answer, documented as "an admin rebuilt a ship judged lost. Always a human decision, never a rule." Whether that is affordable at scale is a question for later, once there is a population to measure.
+> **Note:** `Destroyed` means the hull is gone, not the data, and its revisions are **not** pruned. The ordinary `triad.drydock.keep_blobs` (3) ladder does not reclaim them, because a player may turn up later with a very good reason to ask for the ship back and the panel's existing `Restore` verb is the answer, documented as "an admin rebuilt a ship judged lost. Always a human decision, never a rule." Retention is indefinite and deliberate: storage is the cheap side of that trade.
 
 The last row falls out for nothing. If the server dies mid-round the sweep never runs, so the absence of a sweep row is itself the signal, and it is a system failure too.
 
@@ -90,13 +90,25 @@ A percentage of the ship's appraisal, clamped so it can never exceed it. Zero is
 
 **Redeemable or locked is a separate flag**, set by the admin at impound, and it is not inferable from the fee. The AHelp case wants a zero fee that releases itself: a player leaves, an admin parks the ship, they pull it out free next round. The something-is-wrong case wants the opposite, frozen until an admin says otherwise, fee irrelevant. Same state, opposite redemption rules, so the flag has to be explicit.
 
-## Getting a ship back
+## Leaving the holding area
 
 **The owner pays.** An Impounded section renders above the berth list on the shipyard console, laid out like the escrow card. Each row carries the ship, the reason, the fee, and a berth picker below the pay button listing only free berths of the owner's that fit the class. Paying requires all three of `redeemable`, a balance that covers the fee, and a picked berth. On success the transition is `TrySetState(expected: Impounded, target: Stored)` with the picked `BerthId`, which is also what settles a double click, since the expected-state check arbitrates in the database.
 
 A locked ship still shows, with its reason and no pay button. No fitting berth means an empty picker and a disabled button, and the existing buy and upgrade flows are the answer.
 
-**An unredeemed ship keeps its place for a week** (`triad.drydock.impound_expiry_days`), measured in real time from `StateChangedAt` rather than in rounds, since the player who has not come back is the case this is for. After that the row goes to `Destroyed`, which keeps its revisions, so the expiry ends the holding area's claim on the ship without ending the owner's. The lot cannot grow without bound and nothing is actually lost.
+**Or the owner abandons it.** A player who does not want to pay the fee can walk away from the ship instead. The row goes to `Abandoned`.
+
+**Abandon pays nothing, and that is the whole difference from sell.** Selling scraps a ship the owner controls and credits them for it: `shipyard-console-sell-body` quotes the price, the percentage and the appraisal it came from, and frees the berth. Abandoning gives up a ship the owner does not currently control and returns no money at all, so its dialog body must quote no figure. The two share a shape, not a payout, and a body that reads like sell's would promise a credit that never arrives.
+
+It reuses the sell confirmation's structure, which already exists as `shipyard-console-sell-title`, `-body`, `-warning` ("Cannot be undone."), `-placeholder` ("Type {$ship} to confirm"), `-button` and `-name-mismatch`, with its own keys throughout. Typing the ship's name is the right bar for the same reason it is on sell: irreversible from where the player stands, and a mis-click must not reach it.
+
+> **Note:** with nothing expiring, abandon is voluntary tidying rather than a forcing function. An impounded ship holds no berth and costs its owner nothing to ignore, so a player who never presses either button simply keeps a card on their console. That is fine, and worth knowing so nobody later mistakes abandon for the mechanism that bounds the holding area. Nothing bounds it, on purpose.
+
+> **Important:** a **locked** impound cannot be abandoned, and this is the one gate on this page that fails open if it is forgotten. A locked ship is one an admin froze pending a decision, so letting its owner abandon it hands them a button that ends the adjudication from the other side. Abandon checks `redeemable` exactly as pay does.
+
+`Abandoned` is its own state rather than a flavour of `Destroyed`, because the four verdicts exist so an admin reads a cause instead of inferring one. `Destroyed` says the hull could not have saved itself. `Abandoned` says an intact ship's owner walked away from it on purpose. Those want different answers when somebody asks for it back a month later.
+
+**Nothing expires.** An unredeemed ship keeps its place in the holding area indefinitely, and every state that has revisions keeps them indefinitely, `Abandoned` and `Destroyed` included. Blobs are cheap next to the cost of not having one when a player turns up with a good reason, and the ordinary `triad.drydock.keep_blobs` (3) ladder does not reclaim them.
 
 **Or an admin releases it.** This is already built. `drydock-admin-restore-to` reads "put a ship that is out or held back into one of the owner's berths. Refused while a live grid still carries it this round", which is this workflow exactly. No fee, no payment, and `Grant berth` is beside it for an owner with no room. Its live-grid guard stops mattering for free, because impound removes the hull before the row ever reads `Impounded`.
 
@@ -128,8 +140,10 @@ The sweep writes an audit row per ship whatever the outcome, carrying the verdic
 | Minds relocate, hardware is deleted | An SSD body is somebody's character |
 | `Investigating` is retired | Thirteen call sites for a covert freeze the state already provides |
 | The sweep respects `triad.drydock.read_only` | Read-only exists to stop a build we do not trust from writing revisions. Writing twenty of them from that build is worse than losing a round nobody was keeping |
-| An unredeemed ship expires after a week, into `Destroyed` | Bounds the holding area without destroying anything. `Destroyed` keeps revisions, so expiry costs the owner their automatic path and not the ship |
-| `Destroyed` never prunes revisions | A player may ask for a restoration much later with a good reason, and the cost of keeping a blob is smaller than the cost of not having it |
+| Nothing in the holding area expires | An impounded ship holds no berth and costs nobody anything to sit there. A deadline would destroy ships to solve a problem that does not exist |
+| No terminal state ever prunes revisions | A player may ask for a restoration much later with a good reason. A blob is cheap next to not having one |
+| Abandon is an exit, and it pays nothing | It is the answer to "I will not pay the fee", not a sale. Paying for it would make impound a way to cash out a ship you could not reach |
+| Abandon is name-typed, and refused on a locked ship | Same bar as sell, because it is equally irreversible for the player. Locked ships are exempt so an owner cannot end an adjudication from their side |
 | The fee is a sink until the economy update | It is owed to the Triad Frontier Administration, which has nowhere to receive it yet. A stub with a named seam beats a fake destination |
 
 ## Rejected, with the reason
@@ -148,7 +162,7 @@ The sweep writes an audit row per ship whatever the outcome, carrying the verdic
 
 New on `DrydockShip`: the fee, the reason, and the redeemable flag. `StateChangedAt` already carries when and the audit row already carries who, so neither needs a column.
 
-`DrydockShipState` gains `Impounded` and `Destroyed`. `DrydockAuditAction` is explicitly numbered and its next free value is 26, so the new actions take 26 upward. A migration is needed on both providers, plus both model snapshots.
+`DrydockShipState` gains `Impounded`, `Destroyed` and `Abandoned`. `DrydockAuditAction` is explicitly numbered and its next free value is 26, so the new actions take 26 upward. A migration is needed on both providers, plus both model snapshots.
 
 New cvars alongside the twelve existing `triad.drydock.*`:
 
@@ -156,7 +170,6 @@ New cvars alongside the twelve existing `triad.drydock.*`:
 |---|---|---|
 | `triad.drydock.impound_round_end_fraction` | 0.5 | Fraction of appraisal the sweep charges |
 | `triad.drydock.impound_restart_ceiling_seconds` | to be picked | How long the sweep may hold the restart |
-| `triad.drydock.impound_expiry_days` | 7 | Real days before an unredeemed ship falls to `Destroyed` |
 
 Existing knobs the sweep reads: `triad.drydock.enabled`, `triad.drydock.read_only`, `triad.drydock.sliced_serialize`, `triad.drydock.tick_budget_ms`, `game.round_restart_time`.
 
@@ -174,7 +187,7 @@ Existing knobs the sweep reads: `triad.drydock.enabled`, `triad.drydock.read_onl
 
 **What is the sweep's ceiling, in seconds?** It has to exceed the worst plausible drain and stay under whatever patience the watchdog process has for a server that will not restart.
 
-**Does anything need to happen when an impound expires while the owner is online?** The row changes under them and their Impounded section loses a card. Silent is probably fine, but nobody has decided.
+**Should the admin panel be able to reverse an abandon?** The revisions are all there and `Restore` already covers rebuilding a ship judged lost, so mechanically nothing is missing. The question is whether a player who typed their ship's name to confirm should be able to talk their way out of it, and that is a policy call rather than a build one.
 
 ## Upstream surface
 
