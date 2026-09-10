@@ -74,7 +74,7 @@ The criterion separating the first two is deliberately small: **a piloting conso
 
 Read it as "could this hull have saved itself", not as "is this a ship". The distinction matters because [Drydock System Design](Drydock-System-Design) locks the opposite-sounding rule on 2026-08-25: with no console surviving a grid split, "a store is still allowed, since a hull that lost its console is still somebody's ship". Both are true at once. A store runs from the **station's** shipyard console against a docked hull, refusing with `shipyard-console-store-not-docked`, so a console-less hull is storable if the owner gets it home. The criterion only ever decides what the sweep does for an owner who did not.
 
-> **Note:** `Destroyed` means the hull is gone, not the data. Revisions survive under `triad.drydock.keep_blobs` (3), and the panel's existing `Restore` verb covers it, documented as "an admin rebuilt a ship judged lost. Always a human decision, never a rule." A player griefed out of their airlocks has a path; it is just not automatic and not free by rule.
+> **Note:** `Destroyed` means the hull is gone, not the data, and its revisions are **not** pruned. The ordinary `triad.drydock.keep_blobs` (3) ladder does not reclaim them, because a player may turn up later with a very good reason to ask for the ship back and the panel's existing `Restore` verb is the answer, documented as "an admin rebuilt a ship judged lost. Always a human decision, never a rule." Whether that is affordable at scale is a question for later, once there is a population to measure.
 
 The last row falls out for nothing. If the server dies mid-round the sweep never runs, so the absence of a sweep row is itself the signal, and it is a system failure too.
 
@@ -86,6 +86,8 @@ A percentage of the ship's appraisal, clamped so it can never exceed it. Zero is
 
 **Paid from the owner's selected character**, matching the sale-reversal path, which withdraws from the same place.
 
+**The money goes nowhere, for now.** The fee is destined for the Triad Frontier Administration and will be wired to it during the economy update. Until then it is a sink: withdrawn from the player and not credited anywhere. That is a deliberate stub rather than an oversight, and it wants a named seam at the withdrawal site so the econ work has one place to attach rather than a search.
+
 **Redeemable or locked is a separate flag**, set by the admin at impound, and it is not inferable from the fee. The AHelp case wants a zero fee that releases itself: a player leaves, an admin parks the ship, they pull it out free next round. The something-is-wrong case wants the opposite, frozen until an admin says otherwise, fee irrelevant. Same state, opposite redemption rules, so the flag has to be explicit.
 
 ## Getting a ship back
@@ -93,6 +95,8 @@ A percentage of the ship's appraisal, clamped so it can never exceed it. Zero is
 **The owner pays.** An Impounded section renders above the berth list on the shipyard console, laid out like the escrow card. Each row carries the ship, the reason, the fee, and a berth picker below the pay button listing only free berths of the owner's that fit the class. Paying requires all three of `redeemable`, a balance that covers the fee, and a picked berth. On success the transition is `TrySetState(expected: Impounded, target: Stored)` with the picked `BerthId`, which is also what settles a double click, since the expected-state check arbitrates in the database.
 
 A locked ship still shows, with its reason and no pay button. No fitting berth means an empty picker and a disabled button, and the existing buy and upgrade flows are the answer.
+
+**An unredeemed ship keeps its place for a week** (`triad.drydock.impound_expiry_days`), measured in real time from `StateChangedAt` rather than in rounds, since the player who has not come back is the case this is for. After that the row goes to `Destroyed`, which keeps its revisions, so the expiry ends the holding area's claim on the ship without ending the owner's. The lot cannot grow without bound and nothing is actually lost.
 
 **Or an admin releases it.** This is already built. `drydock-admin-restore-to` reads "put a ship that is out or held back into one of the owner's berths. Refused while a live grid still carries it this round", which is this workflow exactly. No fee, no payment, and `Grant berth` is beside it for an owner with no room. Its live-grid guard stops mattering for free, because impound removes the hull before the row ever reads `Impounded`.
 
@@ -124,6 +128,9 @@ The sweep writes an audit row per ship whatever the outcome, carrying the verdic
 | Minds relocate, hardware is deleted | An SSD body is somebody's character |
 | `Investigating` is retired | Thirteen call sites for a covert freeze the state already provides |
 | The sweep respects `triad.drydock.read_only` | Read-only exists to stop a build we do not trust from writing revisions. Writing twenty of them from that build is worse than losing a round nobody was keeping |
+| An unredeemed ship expires after a week, into `Destroyed` | Bounds the holding area without destroying anything. `Destroyed` keeps revisions, so expiry costs the owner their automatic path and not the ship |
+| `Destroyed` never prunes revisions | A player may ask for a restoration much later with a good reason, and the cost of keeping a blob is smaller than the cost of not having it |
+| The fee is a sink until the economy update | It is owed to the Triad Frontier Administration, which has nowhere to receive it yet. A stub with a named seam beats a fake destination |
 
 ## Rejected, with the reason
 
@@ -149,6 +156,7 @@ New cvars alongside the twelve existing `triad.drydock.*`:
 |---|---|---|
 | `triad.drydock.impound_round_end_fraction` | 0.5 | Fraction of appraisal the sweep charges |
 | `triad.drydock.impound_restart_ceiling_seconds` | to be picked | How long the sweep may hold the restart |
+| `triad.drydock.impound_expiry_days` | 7 | Real days before an unredeemed ship falls to `Destroyed` |
 
 Existing knobs the sweep reads: `triad.drydock.enabled`, `triad.drydock.read_only`, `triad.drydock.sliced_serialize`, `triad.drydock.tick_budget_ms`, `game.round_restart_time`.
 
@@ -162,10 +170,11 @@ Existing knobs the sweep reads: `triad.drydock.enabled`, `triad.drydock.read_onl
 
 ## Open questions
 
-- Does an unredeemed ship expire? Nothing moves it out of the holding area today, so the lot grows without bound.
-- Does `triad.drydock.slice_watchdog_seconds` (120) fire against an unsliced sweep store? Same duration as the restart window, which is uncomfortably close.
-- Where does the fee go: a sink, or a station or faction account? The persistent economy work has an opinion here.
-- Should `Destroyed` prune its revisions on a schedule, or keep them under `triad.drydock.keep_blobs` forever?
+**Does a queued sweep job trip the slice watchdog while it waits?** `triad.drydock.slice_watchdog_seconds` (120) is a deadlock detector, not a time limit: `ProcessJobs` cancels a job whose `SecondsSinceProgress` exceeds it, and that exists to catch an `await` inside the pipeline that skipped the slice wrapper, which asserts in debug and hangs forever in release. An unsliced sweep store is a few seconds of blocking work and comes nowhere near it. The risk is queue depth instead. The sweep enqueues one job per ship and they process in turn, so if that per-job stopwatch runs while a job waits, the twentieth ship can be cancelled at 120 s of waiting before it ever starts a phase. Settle whether the clock starts at enqueue or at the first phase before writing the sweep.
+
+**What is the sweep's ceiling, in seconds?** It has to exceed the worst plausible drain and stay under whatever patience the watchdog process has for a server that will not restart.
+
+**Does anything need to happen when an impound expires while the owner is online?** The row changes under them and their Impounded section loses a card. Silent is probably fine, but nobody has decided.
 
 ## Upstream surface
 
