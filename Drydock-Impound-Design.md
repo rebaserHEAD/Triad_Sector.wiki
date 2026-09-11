@@ -1,5 +1,5 @@
 **Status:** published
-**Verified:** 2026-09-10 against `feat/triad-drydock-system` @ `ea865cc5e3`, engine pin 289.0.2 (`RobustToolbox/MSBuild/Robust.Engine.Version.props`). Every call site, refusal reason and predicate named here was read from that tree. Nothing on this page is built
+**Verified:** 2026-09-11 against `feat/triad-drydock-system`, working tree ahead of `623b04d9a5` (the impound review fixes, uncommitted at stamping), engine pin 289.0.2 (`RobustToolbox/MSBuild/Robust.Engine.Version.props`). Every call site, refusal reason and predicate named here was read from that tree. The forced store, the admin trigger with its dialog, and the two admin exits are built; the round-end sweep, the restart hold and every player-facing surface are not
 **Scope:** what happens to a ship that is still in the world when it should not be: the impound holding area, its three triggers, the fee and the two ways out, and the round-end sweep that fills it. The store pipeline's phase ordering is on [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design) and the private-map freeze it runs inside is on [Drydock Freeze and Slice Design](Drydock-Freeze-and-Slice-Design). Out of scope: the grid-split subscriber, which decides which fragment is the ship before any of this runs
 
 A ship left in the world at the end of a round is currently a manual decision per hull, and an admin has one lever for freezing a ship they need to look at. This replaces both with one holding area: a ship that did not come home is taken from the world, parked outside the owner's berths, and released back to them for a fee. `Hold` becomes `Impound` and gains a place to put the ship, a price, and a rule that fills it without an admin present.
@@ -31,9 +31,9 @@ Three things impound a ship. Two of them act on a live grid and run the same pip
 | Admin, ship live | Any hull, mid-round | **Skipped** | Set by the admin at the time |
 | Admin, ship stored | A row in a berth | Not applicable | Set by the admin at the time |
 
-The admin button is a ripcord. It answers "something is wrong with this hull" and "a player told us in AHelp that they have to leave," and both cases want the ship taken now regardless of what state it is in. Gating it would add an admin decision to reduce an admin decision.
+The admin button is a ripcord. It answers "something is wrong with this hull" and "a player told us in AHelp that they have to leave," and both cases want the ship taken now regardless of what state it is in. Gating it would add an admin decision to reduce an admin decision. The terms come from one dialog (`DrydockImpoundDialog`, drawn to the `AdminImpound` artboard of the Drydock Surfaces canvas): a fee slider quoted against the current revision's appraisal, opening at 50 %; the reason the owner will read; and an "owner can reclaim" box that opens ticked, so an adjudication is the one an admin has to say out loud. The server decides which of the two takings applies by asking whether a live grid carries the hull.
 
-The third trigger deserves separating because it costs nothing like the other two. Impounding a stored ship touches no grid at all: it is `TrySetState(expected: Stored, target: Impounded)`, clear the berth, write the impound fields. One transaction. Impounding a live ship runs the whole freeze and store, which is seconds.
+The third trigger deserves separating because it costs nothing like the other two. Impounding a stored ship touches no grid at all: `DrydockStore.TryImpoundStored` is one conditional move from `Stored` to `Impounded` that vacates the berth, remembers it, writes the terms and the fee, and files the audit row, all under one commit. The condition is what refuses a row in escrow (withdraw the offer first) and a terminal row (its state is a verdict), and what stops a retrieve that claimed the row an instant earlier from being overwritten. Impounding a live ship runs the whole freeze and store, which is seconds.
 
 ## The forced store
 
@@ -53,7 +53,9 @@ The two live triggers run the ordinary store pipeline with three changes. Everyt
 
 Deleting the singularity buys something beyond the impound. `EventHorizonSystem.ConsumeTiles` drives `AutomaticAtmosSystem.OnTileChanged` into adding `GridAtmosphereComponent` mid-batch, and `InvalidateAllTiles` then enumerates a transiently empty chunk and throws `DebugAssertException`. It is compiled out in `FULL_RELEASE`, so it kills dev builds only, and a singularity riding a hull onto a freshly created staging map is a good way to reach it.
 
-**Minds are relocated, not deleted.** `ShipyardSystem.FoundOrganics` returns the first child that is not a ghost, carries a mind, and either has a live session or is not physically dead. That set is connected players, SSD bodies, and living mind-carrying NPCs. All three move to a bus stop from `PublicTransitSystem`, which already maintains a live list and prunes it when a stop is deleted in-game. Nothing without a mind ever blocked a store, so nothing without a mind needs handling.
+**Minds are relocated, not deleted.** `ShipyardSystem.FoundOrganics` returns the first child that is not a ghost, carries a mind, and either has a live session or is not physically dead. That set is connected players, SSD bodies, and living mind-carrying NPCs. All three move to a spawn point on the map the hull came from, bus-served stops first (`PublicTransitSystem` maintains that list live and prunes it when a stop is deleted in-game), then by distance. The home map is read off the store context before the freeze, never off the grid: after the freeze the grid is on a private staging map, and an unfiltered spawn-point query would offer another sector, or a hull mid-store on a paused map of its own, where a body put down past that store's last organics gate is written into its document. Nothing without a mind ever blocked a store, so nothing without a mind needs handling.
+
+> **Important:** none of this is undone when serialize or validate refuses afterwards. Hazards are deleted and occupants moved at the gates, before the document exists, because a mind must never reach it and a countdown must never resume from it; a refusal after them hands the hull back to its station intact but emptied, with its crew at the drop-off. Both are survivable and neither is a duplicate, which is the trade the gates exist to make, and the admin panel says so in the refusal.
 
 > **Important:** there are three `FoundOrganics` calls in `DrydockSystem.cs`, not one, and they exist because somebody can walk aboard mid-pipeline. In impound mode each one relocates what it finds and continues rather than returning `OrganicsAboard`. Patching only the first leaves two gates that still refuse.
 
@@ -110,7 +112,7 @@ It reuses the sell confirmation's structure, which already exists as `shipyard-c
 
 **Nothing expires.** An unredeemed ship keeps its place in the holding area indefinitely, and every state that has revisions keeps them indefinitely, `Abandoned` and `Destroyed` included. Blobs are cheap next to the cost of not having one when a player turns up with a good reason, and the ordinary `triad.drydock.keep_blobs` (3) ladder does not reclaim them.
 
-**Or an admin releases it.** This is already built. `drydock-admin-restore-to` reads "put a ship that is out or held back into one of the owner's berths. Refused while a live grid still carries it this round", which is this workflow exactly. No fee, no payment, and `Grant berth` is beside it for an owner with no room. Its live-grid guard stops mattering for free, because impound removes the hull before the row ever reads `Impounded`.
+**Or an admin releases it.** Two exits on the panel, both for nothing and both into a berth, because an impounded ship holds none and a stored ship must. `Release` (`DrydockStore.TryReleaseImpound`, drawn to the `AdminImpounded` artboard) is one press: the hull's last berth if it is still free and fits, else the smallest free berth that fits, which is the seating rule a store uses; with nothing free it refuses and the ship stays in the lot. `Restore to…` is the same exit with the berth chosen. Either way the timeline row is `ImpoundReleased`, never `Restore`, which is the word for a hull judged lost. `Grant berth` is beside both for an owner with no room. The restore's live-grid guard stops mattering for free, because impound removes the hull before the row ever reads `Impounded`.
 
 ## The round-end sweep
 
@@ -166,15 +168,23 @@ For that to hold, the impound fields must **persist through every exit** rather 
 
 **Raising `game.round_restart_time` to cover the sweep.** A flat multi-minute delay taxes every round, including the ones with no ship out, and still truncates the sweep on the night it runs long.
 
-**Removing the retired audit enum members.** `DrydockAuditAction` is explicitly numbered and stored as an `int`. `Hold = 6`, `Release = 7`, `InvestigationOpened = 15` and `InvestigationClosed = 16` are held by rows that already exist. Delete the members and `action.ToString()` yields "15", the `drydock-admin-action-15` lookup misses, and old timelines render broken keys. The members and their `.ftl` labels stay; only the ability to write them goes.
+**Keeping a retired audit member that no row can hold.** The general rule stands: `DrydockAuditAction` is explicitly numbered and stored as an `int`, so deleting a member whose rows exist makes `action.ToString()` yield "15", the `drydock-admin-action-15` lookup miss, and old timelines render broken keys. `InvestigationOpened = 15` and `InvestigationClosed = 16` were deleted anyway, because the premise does not hold here: the drydock has never shipped, nothing writes those ints any more, and the test database is disposable. Numbering above them is untouched, so nothing re-maps. `Hold = 6` and `Release = 7` were not deleted but renamed, which keeps the ints and costs nothing either way.
 
 **Deleting every `ActiveTimerTriggerComponent` carrier.** Wider than the problem. Stripping the component cancels the countdown, which is the entire reason the gate exists.
 
 ## Schema and knobs
 
-New on `DrydockShip`: the fee, the reason, and the redeemable flag. `StateChangedAt` already carries when and the audit row already carries who, so neither needs a column. None of the three is cleared on the way out of the holding area; the next impound overwrites them.
+New on `DrydockShip`: `ImpoundFee` (int, credits), `ImpoundReason` (nullable text) and `ImpoundRedeemable` (bool). `StateChangedAt` already carries when and the audit row already carries who, so neither needs a column. None of the three is cleared on the way out of the holding area; the next impound overwrites them, and on any state other than `Impounded` they are the last impound's residue.
 
-`DrydockShipState` gains `Impounded`, `Destroyed` and `Abandoned`. `DrydockAuditAction` is explicitly numbered and its next free value is 26, so the new actions take 26 upward. A migration is needed on both providers, plus both model snapshots.
+`DrydockShipState` gains `Impounded` (2, formerly the `Held` label on the same int), `Destroyed` (5) and `Abandoned` (6). The three new columns are the only migration this needs: `state` is an int column, so a new enum member is a C#-side change on both providers.
+
+`DrydockAuditAction` is explicitly numbered and stored as an int, so the label moves and the number does not. `Hold = 6` becomes `Impound = 6` and `Release = 7` becomes `ImpoundReleased = 7`: a row already written as 6 means "an admin froze this hull", which is what an impound is, so renaming reads old rows correctly and adds no dead members. New from 26: `ImpoundRedeemed`, `ShipAbandoned`, `AbandonReversed`, `ShipDestroyed`, `ShipStranded`, and `ClaimReleased` for the retrieve-unwind that had been borrowing `Release`.
+
+The `Impound` row is where an impound's numbers survive, because the ship row keeps only the latest impound's terms. Its actor is the admin, or null for the sweep, and never the owner; its subject is the owner; its berth is the one vacated; and its reason is built by `DrydockImpound.AuditReason`: the reason given, then the fee with the share and appraisal it was taken against, then whether the owner may reclaim it, then how many occupants were moved off. The revision an impound files carries the same actor.
+
+`DrydockRetrieveResult` gains `Impounded` in place of `Held`, plus `Destroyed` and `Abandoned` **appended at the end**: that enum numbers implicitly and its own `NoStagingMap` comment warns that renumbering silently re-maps every value after it.
+
+**Retention needs no exemption.** Pruning runs only inside `FileRevision` and `TryPromoteRevision`, both of which are triggered by filing a new revision. A terminal ship never files one, so `Sold`, `Destroyed` and `Abandoned` keep whatever blobs they had, frozen, with no policy to write.
 
 New cvars alongside the twelve existing `triad.drydock.*`:
 
@@ -187,10 +197,11 @@ Existing knobs the sweep reads: `triad.drydock.enabled`, `triad.drydock.read_onl
 
 ## Verification status
 
-- Every refusal reason, predicate and call site named here was read from `feat/triad-drydock-system` @ `ea865cc5e3` on 2026-09-10.
+- Every refusal reason, predicate and call site named here was read from `feat/triad-drydock-system` on 2026-09-11, working tree ahead of `623b04d9a5`.
 - The thirteen `Investigating` sites are an exact reference count, not an estimate.
 - Store timings are the freeze-and-slice measurements, which are DebugOpt: absolute values are pessimistic and the ratios are the point.
-- **Not verified:** nothing on this page is built. The bus-stop list has not been queried from the sweep's position in the tick, the restart hold has not been written, and no fixture exists for any of it.
+- **Built:** the forced store with its three bent gates, `TryImpoundStored`, `TryReleaseImpound`, the `ImpoundReleased` action on both admin exits, the admin dialog and the `Release` verb. Store-layer behaviour is pinned by `DrydockStoreTest` (the filing path with the audit row's actor, subject, berth and reason; the berthed path's single move, its refusals from any other state, and the release's three outcomes) and the verb row by `DrydockAdminWindowTest`.
+- **Not verified:** the eviction, the hazard purge and the drop-off need a live grid and have no fixture; the dialog has not been opened in a running client. The round-end sweep and the restart hold are not written. The `AdminImpounded` card on the detail panel is not built.
 - **Unverified static analysis:** that no fork subclasses `ShuttleConsoleComponent` in a way the criterion should also accept. Confirm before wiring the test.
 
 ## Open questions
