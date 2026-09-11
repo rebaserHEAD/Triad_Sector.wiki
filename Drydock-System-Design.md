@@ -1,5 +1,5 @@
 **Status:** committed
-**Verified:** 2026-09-11 against `feat/triad-drydock-system`, working tree ahead of `623b04d9a5` (the workflow review fixes, uncommitted at stamping), schema re-read from `Content.Server.Database/Model.Drydock.cs`; earlier claims keep their 2026-08-25 stamp @ `0ce709055a` and the per-claim stamps in Verification status
+**Verified:** 2026-09-11 against `feat/triad-drydock-system` @ `624d3ad229`, schema re-read from `Content.Server.Database/Model.Drydock.cs`; earlier claims keep their 2026-08-25 stamp @ `0ce709055a` and the per-claim stamps in Verification status
 **Scope:** the replacement store and retrieve system for deeded ships: where a stored ship lives, what identifies it, the berths it is stored in, and the gates a store must pass. The state fidelity layer and the retirement of the system that runs today are separate pages, linked below. Ship purchase, ship sale, and the shipyard economy are out of scope; berth purchase and sale are in scope because they are the drydock's capacity.
 
 The drydock replaces ship saving outright. A player stores a deeded ship at a console and the server files it in its own database under a stable identity; retrieving it rebuilds the ship at the requesting station. Nothing about the stored ship passes through the player's machine.
