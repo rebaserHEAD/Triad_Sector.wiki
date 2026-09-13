@@ -1,5 +1,5 @@
 **Status:** committed
-**Verified:** 2026-09-09 against `feat/triad-drydock-system` @ `4d9fdcea07`, engine pin now 289.0.2; the mechanisms are built here rather than read from the reference implementation, see Verification status. Earlier claims keep their 2026-08-26 stamp @ `3ba069f90f`
+**Verified:** 2026-09-13 against `feat/triad-drydock-system` @ `77ecbf0050a` for the drift gate, pins, prune floor, tier 1 re-bake and golden corpus; 2026-09-09 @ `4d9fdcea07` for the guarantees table, engine pin 289.0.2. Earlier claims keep their 2026-08-26 stamp @ `3ba069f90f`
 **Scope:** what a stored ship is guaranteed, how the system behaves when something goes wrong, and the gaps that need closing before release. The ordered phases are on [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design). Server backups, database administration and hosting are out of scope.
 
 A ship is somebody's creation and they take it personally. Once this ships we are making a promise we cannot walk back, so this page states exactly what the promise is, what backs it, and where it currently stops short.
@@ -38,13 +38,13 @@ Four gaps. None is a design flaw; each is a half that was designed and left unbu
 
 Prototype drift is what the stored fingerprint describes: the set of prototype ids a blob references, against the content that exists at retrieve. The second class is **captured-state drift**: the sidecar state the fidelity layer carries is keyed by C# component and field names, matched by string at restore, and silently skipped on a miss. A refactor that renames a component touches no prototype, moves the fingerprint not at all, and erases that state from every stored ship that carries it. Details and the port-time fixes are on [Drydock State Fidelity Design](Drydock-State-Fidelity-Design); the policy consequence here is that the drift verdict must eventually take both classes as input, not just the prototype set.
 
-### Drift is detected and never acted on
+### Drift was detected and never acted on
 
-Every stored ship carries two columns describing the world it was written in: a fingerprint hashing the sorted set of prototype ids the blob references, and the map format version. The code that computes them calls the fingerprint "the drift key, a changed set means re-bake territory."
+> **Note:** closed on the branch 2026-09-13, not yet exercised in play. Retrieve now runs every revision it reaches through the drift detector after the checksum and before the load, refuses a drifted current revision with `ContentDrift` and a `DriftRefused` timeline row naming the ids, and the tier 1 sweep heals renames in the background. The analysis below is kept because it is why the gate refuses rather than falls back.
 
-Both are computed at store, persisted, indexed, and read back into the record at fetch. **Nothing compares them to anything.**
+Every stored ship carries two columns describing the world it was written in: a fingerprint hashing the sorted set of prototype ids the blob references, and the map format version. Until 2026-09-13 both were computed at store, persisted, indexed, and read back into the record at fetch, and **nothing compared them to anything.**
 
-That matters more than it looks, because of how it interacts with the ladder. Fallback triggers on a missing blob, a failed decompress, or a checksum mismatch. A blob that **passes checksum and then fails to load** refuses immediately without trying an older revision. That is the right call in isolation: a checksum-valid blob that will not load means the world changed rather than the bytes rotting, and older revisions would fail identically.
+That mattered more than it looks, because of how it interacts with the ladder. Fallback triggers on a missing blob, a failed decompress, or a checksum mismatch. A blob that **passes checksum and then fails to load** refuses immediately without trying an older revision. That is the right call in isolation: a checksum-valid blob that will not load means the world changed rather than the bytes rotting, and older revisions would fail identically.
 
 The consequence is that **content drift is the one failure the ladder cannot absorb, and it is the failure nothing warns about**. Remove a prototype, or bump the map format, and a stored ship becomes unretrievable with a log line and no prior signal to its owner. A fork that renames and removes prototypes as a matter of course will hit this, and the removal of a prototype orphaning saved ships is already a known hazard here.
 
@@ -56,15 +56,17 @@ A delete exists in the database layer and **has no caller anywhere in the reposi
 
 That means no way to clear a record that is corrupt past the ladder's reach, no way to act on a request to remove someone's data, and no bound on how many rows an owner accumulates. For a system holding things people care about, "an administrator cannot help you" turns a recoverable incident into a support problem.
 
-### The safety net is three deep and nothing can be pinned
+### The safety net was three deep and nothing could be pinned
 
-Retention defaults to keeping the last three revisions, pruned at store. Three consecutive stores therefore reclaim the last known-good blob. There is no way to mark a revision protected, and no record of which revisions have ever been proven to load.
+Retention defaults to keeping the last three documents (`triad.drydock.keep_blobs`), pruned at store, so three consecutive stores reclaimed the last known-good blob and nothing could mark a revision protected.
+
+Built 2026-09-13: pruning keeps the newest `max(keep_blobs, 2)` documents that exist plus every pinned one, so a ship's only document is never pruned, and a revision row carries `pinned`. Pin and unpin are conditional updates with `RevisionPinned` and `RevisionUnpinned` timeline rows. There is still no record of which revisions have been proven to load, which is deliberate per the floor-rather-than-pin reasoning below.
 
 ### A fallback retrieve followed by ordinary stores prunes the newer document
 
 Found by red-teaming the retrieve path, 2026-09-03. The ladder walks newest to oldest and, since the port, also steps past a revision that passes its checksum but will not load, which is the drift case. That is the right call at the moment of retrieve: the player gets a ship rather than a refusal. The consequence arrives later. The ship comes back as revision N minus one, the player stores it as N plus one, and every store after that moves the keep-N prune floor up until it reaches N, the newest state the player ever filed, and deletes the only document of it. Nothing in that sequence is an error; three ordinary stores after one fallback is a lost latest state.
 
-What exists now: the fallback writes a `Fallback` row to the timeline naming the skipped revision, so an admin panel can list ships that have fallen back before pruning reaches them. What is proposed and not decided: a `pinned` flag on the revision row, set on every checksum-valid revision the ladder steps past, excluded from pruning, cleared by an admin once the document has been re-baked or judged unrecoverable. It is an additive migration and it turns the race against pruning into a decision.
+Decided and built 2026-09-13: every checksum-valid revision the ladder steps past, because it would not load or because the drift gate refused it, is pinned with a null actor and the reason, whatever the retrieve's outcome. Corrupt bytes are not pinned. The `Fallback` row is written once the older revision has actually loaded, and the ladder walks the revisions that still hold a document rather than counting back from the pointer, so a pinned older document stays reachable. An admin clears the pin once the document has been re-baked or judged unrecoverable; the panel has no pin control yet, so today that is a store call.
 
 ## What to add before release
 
@@ -78,6 +80,16 @@ Ranked by how much regret each one prevents.
 6. **Establish a database backup cadence on the production box.** There is none today (2026-08-25). Revisions and the ladder protect against bad writes, not against the disk; the promise on this page is exactly as strong as the backup schedule behind it, so this is a launch prerequisite, not an ops nicety.
 7. **Build the golden corpus.** Real ships as frozen fixtures, per the section below. It is the only thing that turns the engine-bump rule into a measurement.
 
+| Addition | Trust level, 2026-09-13 |
+|---|---|
+| 1. Store-time drift warning | designed, not built |
+| 2. Refuse at retrieve on drift | built on the branch, integration-tested, not exercised in play |
+| 3. Per-revision manifest | written on every store; read by the golden corpus gate and the re-bake sweep, not yet by an admin diff |
+| 4. Floor, and the fallback pin | built on the branch, integration-tested on SQLite only |
+| 5. Re-bake schema | landed; tier 1 now writes it |
+| 6. Production backups | outside this repository |
+| 7. Golden corpus | built on the branch: three mutated roster hulls, no donated or test-server ships yet |
+
 ## Keeping it viable
 
 Everything above makes the system good at refusing and recording. This section is the loop that makes a refusal visible, reversible, and provable against real data over years, which is what "viable" means for a fork that merges thirteen upstreams and rolls its engine forward.
@@ -87,6 +99,8 @@ Everything above makes the system good at refusing and recording. This section i
 Three sources, decided 2026-08-25. **Donated legacy saves**, starting with the maintainer's own: they are the old system's purged, sanitized, signed artifacts, so they enter through the import bridge, get loaded, stored by the drydock, and frozen. They carry what roster ships never will, which is what players actually build. **A test server** where players save and load freely, so drydock-native blobs accumulate from real modification patterns and the abort path, the entity-scan cost and the blob-size distribution all get measured on real ships before launch. **Mutated roster ships** for breadth: every vessel prototype run through a few named recipes (restock a vendor, queue a lathe, damage a wall, move cargo into a locker, fire a gun) so the capture manifest, the damage sidecar and the recursive manifest walk are all exercised deterministically.
 
 > **Important:** fixtures are frozen, never regenerated. A blob rebuilt every run tests today's code against today's code. A committed blob tests last season's ships against today's code, which is the actual promise. A deliberate refresh command re-bakes them with a reviewable diff when we mean to.
+
+Built 2026-09-13 as `DrydockGoldenCorpusTest`: three hulls (Piva, Medicus, Hammerhead, 285 KB committed) mutated by the damage-wall, cargo-into-locker, restock-vendor, queue-lathe and fire-gun recipes. Each fixture is filed for a fresh owner, retrieved through the real pipeline, checked against its manifest (whole-tree count, per-prototype multiset, damage and stacks by tree position, per-recipe probes), and stored again, where its manifest, fingerprint and captured-key hash must match. `TheGateGoesRedOnACorruptedFixture` is the permanent control. The refresh path is `DrydockGoldenCorpusRefreshLocalTest`, explicit only; random spawners aboard make every refresh diff show bedding and toolbox contents. Building it found the captured-key cache leak recorded on [Drydock State Fidelity Design](Drydock-State-Fidelity-Design).
 
 **A kill switch.** Two configuration variables, `drydock.enabled` and `drydock.read_only` (retrieve allowed, store refused, ladder paused). The deploy pipeline is daily cron with no rollback path, so a merge that breaks store must refuse loudly rather than file bad revisions for a day, and read-only is the switch that gets reached for.
 
@@ -120,7 +134,18 @@ Content drift is healed in the background by an append-only ladder, and refusal 
 
 A maintenance system owns a sweep and a queue. At server start, the only moment content can have changed, it checks every `Stored` row's current revision for drift; the manifest makes "which ships reference a changed prototype" a database query with no blob parsing. Clean ships are untouched. Drifted ships enter tier 1.
 
-**Tier 1: document re-bake, off the game thread.** A pure transform: blob YAML in, the same four migration mapping files applied, fingerprint and manifest recomputed, new bytes out. It is text plus a database write with no ECS contact, so it runs on a worker thread during the round, throttled. The result commits as a new revision with a system kind and provenance pointing at the revision it came from, and the old revision stays on the ladder, so a wrong migration mapping is recoverable by definition. This tier clears the rename and delete class, which is most drift, and un-trips the refusal gate as a side effect. Being a pure function, it gets a unit test of the obvious shape: blob in, migrated blob out.
+**Tier 1: document re-bake, off the game thread.** A pure transform: blob YAML in, the same four migration mapping files applied, fingerprint and manifest recomputed, new bytes out. It is text plus a database write with no ECS contact, so it runs on a worker thread during the round, throttled. The result commits as a new revision with a system kind and provenance pointing at the revision it came from, and the old revision stays on the ladder, so a wrong migration mapping is recoverable by definition. Being a pure function, it gets a unit test of the obvious shape: blob in, migrated blob out.
+
+Built 2026-09-13, and narrower than first written in two ways. **It applies renames only.** An id the mappings delete stays in the document and the loader drops it at every load, because cutting the entity out of the text would leave its children and every uid reference to it dangling. **It cannot un-trip the refusal gate**, because the gate already runs after the mappings: a rename never refuses in the first place, and the class that does refuse (an id no mapping resolves) is one no document rewrite can heal. What tier 1 buys is independence from the mapping files, the repair class, and format steps. Its shape:
+
+| Piece | What it does |
+|---|---|
+| `DrydockDocumentRebake.Transform` | renames proto groups, merging a rename onto an existing group; runs repairs and format steps; returns the input string untouched when nothing applies, and the engine's own emitter reproduces an untouched document byte for byte on real ships |
+| Repairs | keyed on a value, idempotent. The first is the `TriggerOnProximity` `nextVisualUpdate` sentinel: revisions stored before the field became nullable read back `TimeSpan.MaxValue` and overflow the unpause handler on retrieve. Keyed on the value rather than a format step because format 2 predates the field fix |
+| `FormatSteps` | ordered by `drydock_format_ver`; empty, so raising `DrydockFormat.MinimumSupported` needs a step first |
+| The sweep | `DrydockSystem.Rebake.cs`: 60 s after boot and on `drydockrebake`, Stored ships only, `triad.drydock.rebake_ships_per_minute` (30), filed as `SystemRebake` with `rebake_version` 1 through a conditional update on the source revision, so a store landing mid-sweep wins. Files with no pruning. Off under `triad.drydock.enabled`, `triad.drydock.read_only` or `triad.drydock.rebake_enabled`, rechecked after every await |
+
+Two mapping-table facts the tier depends on, measured 2026-09-13 against the real files (574 renames, 274 deletions): the loader applies one rename per load and never follows a chain, and the same key renamed in two files throws on every map load. The sweep would follow a chain one hop per boot and re-file each time, so `DrydockDriftRealTableTest` asserts the table holds none. Holiday renames from `HolidaySystem` are left out of the table on purpose, since baking them would make a seasonal swap permanent.
 
 **Tier 2: semantic re-bake, on the game thread, between rounds.** Ships still refused after tier 1 are queued for a full round trip through the existing pipelines: fetch, materialize and restore on the staging map where materialize already lands, then straight back through prepare, freeze, serialize, seal and commit. It runs at round end or on an idle server under a small per-boundary budget, and the queue drains over days, which is acceptable because the refusal gate protects anyone reaching for a ship before its turn. The exact phase subset is on [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design); the short version is that it skips every player-facing phase and keeps the sentinel claim, because concurrency does not care who the caller is.
 
@@ -304,9 +329,11 @@ That answers **added** and **removed** exactly, per container, which is where lo
 
 **Measured, on this fork, 2026-08-25 against the same commit.** The migration prior art behind the ladder: `MapMigrationSystem` subscribes to `BeforeEntityReadEvent` and applies four mapping files, `migration.yml`, `nf_migration.yml`, `mono_migration.yml` and `triad_migration.yml`, rewriting or deleting prototype ids before each entity is read, so any blob loaded through the standard loader gets renames and deletions applied without this design lifting a finger. Also read the same day, from the reference implementation: the fingerprint hashes the sorted prototype ids **the blob itself references**, per ship, not the global registry, which is what makes the post-mapping comparison and the "additions are invisible" property possible.
 
-**Built here, verified 2026-09-09 against `feat/triad-drydock-system` @ `4d9fdcea07`,** superseding the block that said these were read from the reference implementation and not present in this fork. The guarantees table's mechanisms, the two-tier validation diff and the transaction boundary around pruning are implemented in `Content.Server/_Triad/Drydock/`. **The re-bake ladder is the exception: provisioned, not built.** The schema carries everything it needs, a `rebake_version` column, a `SystemRebake` revision kind and a `Rebake` audit action, and the filing path writes them, but nothing runs a ladder. Neither tier exists, so the fallback conditions are still design rather than code. The 289 pin bump did not need it, which is the only reason that has not yet cost anything.
+**Built here, verified 2026-09-09 against `feat/triad-drydock-system` @ `4d9fdcea07`,** superseding the block that said these were read from the reference implementation and not present in this fork. The guarantees table's mechanisms, the two-tier validation diff and the transaction boundary around pruning are implemented in `Content.Server/_Triad/Drydock/`. At that stamp the re-bake ladder was provisioned and not built: the schema carried `rebake_version`, `SystemRebake` and `Rebake`, and nothing ran a ladder. Tier 1 landed 2026-09-13 (below); tier 2 has not. The 289 pin bump did not need either.
 
 **Measured since, and worth recording as durability evidence.** The validation backstop earned itself twice over. It caught a store that would have been refused non-deterministically per ship because the live-side count included entities the serializer never writes, and separately the fidelity layer was found dirtying non-networked components, which tripped a debug assert inside the capture and aborted the store outright on a development server. Both were found by this fork's own tests rather than in play, which is the direction this page argues for.
+
+**Built here, verified 2026-09-13 against `feat/triad-drydock-system` @ `77ecbf0050a`, integration-tested on SQLite, not exercised in play, and never run against Postgres.** The retrieve drift gate and its `ContentDrift` refusal, the fallback pin, the prune floor, `StateSkipped` timeline rows for captured-state and appearance keys a retrieve could not restore, the tier 1 transform and sweep, the golden corpus, and the durability counters (`drydock_retrieve_fallbacks`, `drydock_drift_refusals`, `drydock_skipped_state_keys`, `drydock_validation_mismatches`, `drydock_rebakes`, `drydock_unresolvable_ships`). Tier 2 is still design. Two measurements from the build: the transform costs 110 to 140 ms on a clean 1 MB document and 350 to 425 ms on a changed one (Release, median of five, worker thread), and the engine reads map formats 3 to 7 (`EntityDeserializer.OldestSupportedVersion` to `NewestSupportedVersion`). Captured-key hashes on revisions filed before 2026-09-13 are not a function of the ship alone (see [Drydock State Fidelity Design](Drydock-State-Fidelity-Design)), so a captured-key drift comparison must not trust them.
 
 **Reasoned, not measured.** That three revisions is a thin net. Nobody has measured how often a store produces a revision that later fails to load, and the validation backstop exists specifically to make that rare. The concern is the interaction, not an observed failure rate.
 
@@ -316,7 +343,7 @@ That answers **added** and **removed** exactly, per container, which is where lo
 
 1. Answered 2026-08-25: indefinitely, hull-scoped, deleted with the ship record.
 2. What does the recursive manifest walk actually record per entity: prototype id alone, or enough to answer "changed" as well as "added" and "removed"?
-3. What does a player see when every revision fails verification? Today it is a refusal and a server log.
+3. Answered 2026-09-13: a refusal in the pressing player's chat, "no saved copy of that ship would load" or, when drift is the cause, "that ship references content that no longer exists", with a timeline row an admin reads.
 4. What does tier 2 do with an entity whose prototype is gone and has no migration mapping: substitute something, or drop it and tell the owner what was lost? Dropping with a manifest record is the honest lean, but it has not been decided.
 
 Two earlier questions are answered by the ladder: the drift verdict no longer distinguishes an added prototype because the per-ship fingerprint never saw additions in the first place, and re-baking is now the design rather than an aspiration.
