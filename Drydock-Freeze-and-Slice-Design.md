@@ -86,6 +86,8 @@ Retrieve today is already correct and does not need the freeze. Load, `Revive` a
 
 Pausing is a **precondition for slicing retrieve**, not an independent fix. The moment `Revive` spreads across ticks that guarantee is gone. Loading onto a paused drydock map instead of the unpaused shipyard map restores it, and the `paused` flags already in the document mean the ship arrives frozen for free.
 
+The price of arriving frozen is that anything which registers the ship with the world must wait for the thaw, because paused-skipping queries cannot see it. Station recreation learned this the hard way (2026-09-13: the nav map lost every beacon); the rule and the fix are on [Drydock Store and Retrieve Design](Drydock-Store-and-Retrieve-Design).
+
 ## Rejected, with the measurement
 
 **Taking validate's tally after `CreateEntities` instead of after `StartEntities`.** The idea was sound and the tallies agree: six hulls produced an identical per-prototype tally from `EntityDeserializer.Entities` minus `ToDelete` as from walking the started scratch grid. It was rejected on measurement. `StartEntities` is 21 to 43 ms and does not scale with entity count, while `parse` and `CreateEntities` do and are roughly half each, so skipping startup saves only 25 to 35 percent of validate and the ratio shrinks as hulls grow (2.0x on Hound, 1.34x on Stubby). It also introduces a new error class: deleting loaded-but-never-started entities walks them flat rather than as a tree, so `SharedDeviceLinkSystem.OnSourceRemoved` logs once per dangling link, 45 `[ERRO]` lines across six ships.
