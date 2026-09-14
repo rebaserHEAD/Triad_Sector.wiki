@@ -168,7 +168,11 @@ Two known leaks have no fix yet:
 
 ### Legacy imports
 
-The old ship save stripped the per-entity `mapInit` flag, so the loader map-initialized a whole import unguarded and read every offset-serialized time as zero. The import's load-side scrub now stamps `mapInit: true` on every format-7 entity that lacks it (`ShipSaveYamlSanitizer.StampMapInitialized`), and an imported hull gets its runtime state from the same transaction on retrieve.
+The old ship save stripped the per-entity `mapInit` flag, so the loader map-initialized a whole import unguarded and read every offset-serialized time as zero. The import's load-side scrub now stamps `mapInit: true` on every format-7 entity that lacks it (`ShipSaveYamlSanitizer.StampMapInitialized`).
+
+That stamp also stops the loader filling what the old writer never saved, so the import runs the transaction itself before it files the hull (`DrydockSystem.InitializeImportedShip`), in a third mode, `Import`: persisted fields are put back as in `revert`, and every entity map init spawned is **kept**, so the store files it as the document's own. The fill guards still hold, so a container the file already filled gets nothing on top. It runs on one tick, since the staged hull is live rather than frozen. The same knob gates it: `off` raises nothing, `report` only reports, `revert` selects `Import`.
+
+> **Important:** without it an imported ship's airlocks lock everyone out. An airlock reads its access from the door electronics in its `board` container and refuses everyone when that is empty (`AccessReaderSystem.IsAllowed`); the old writer never carried the electronics, and the retrieve's `revert` deletes the ones its map init spawns. Found in a test run on 2026-09-14 (a Vagabond imported on `1fe17d36ff`: 34 doors, no `DoorElectronics` in its stored document, locked while the frozen ship's paused check let everything through). `DrydockImportMapInitTest` holds both directions. A row imported before the fix keeps the empty boards; re-import the file.
 
 ## The rename landmine
 
