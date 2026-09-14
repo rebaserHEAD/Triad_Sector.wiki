@@ -157,7 +157,9 @@ The rule behind it: **the document is the authority for exactly what the documen
 
 ### What the transaction cannot undo
 
-A deletion, and anything a handler logs or plays while it runs. Those are fixed in the handler, and the transaction's report names them, logged at Warning whenever anything leaked. The guard in every case so far is "already holds something": `StorageFill`, `ContainerFill`, `EntityTableContainerFill`, `PoweredLight`'s starting bulb, `Bin`, and the fission reactor's prefab, which empties its part storage.
+A deletion, and anything a handler logs or plays while it runs. Those are fixed in the handler, and the transaction's report names them, logged at Warning whenever anything leaked. The guard in every case so far is "re-raising and already holds something": `StorageFill`, `ContainerFill`, `EntityTableContainerFill`, `PoweredLight`'s starting bulb, `Bin`, and the fission reactor's prefab, which empties its part storage.
+
+**A guard checks `MapInitRefireSystem.Refiring`**, which is true only inside the transaction's raise, and never keys on contents alone. The maps place 240 `StorageFill` containers, 32 `EntityTableContainerFill` containers and 4 bins with something already inside (57 of them on purchasable Mono shuttles), and upstream fills those on top at their first map init. A contents-only guard skipped those fills on every purchase and map load. `MapInitRefireGuardTest` holds both directions.
 
 Two known leaks have no fix yet:
 
