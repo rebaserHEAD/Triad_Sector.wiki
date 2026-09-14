@@ -1,6 +1,6 @@
 **Status:** committed
-**Verified:** 2026-09-13 against `feat/triad-drydock-system` @ `77ecbf0050a` for the probe cache ordering; 2026-09-09 @ `4d9fdcea07` for the carrier set and the capture path; earlier claims keep their 2026-08-26 stamp @ `1e6a21a535` and the per-claim stamps in Verification status
-**Scope:** how state that the engine grid serializer cannot write is preserved across a drydock store and retrieve. The storage model, the console surface, and the retirement sequence are on their own pages. General engine serialization behaviour is out of scope except where it explains a gap.
+**Verified:** 2026-09-14 against `feat/triad-drydock-system` @ `82337345c1` for the map-init transaction; 2026-09-13 @ `77ecbf0050a` for the probe cache ordering; 2026-09-09 @ `4d9fdcea07` for the carrier set and the capture path; earlier claims keep their 2026-08-26 stamp @ `1e6a21a535` and the per-claim stamps in Verification status
+**Scope:** how state that the engine grid serializer cannot write is preserved across a drydock store and retrieve, and how the runtime state map init builds is rebuilt on retrieve. The storage model, the console surface, and the retirement sequence are on their own pages. General engine serialization behaviour is out of scope except where it explains a gap.
 
 The engine grid serializer is correct about a ship's structure, which prototypes exist and where they sit, and it silently loses a specific class of state on the way through. This page is the design for the layer that closes that gap, and for why the gap is closed by adapting to content rather than by editing content.
 
@@ -133,7 +133,40 @@ An interface saying `Extract` and `Restore` models what each carrier does and no
 
 It restores early, before the machine-specific steps, because a lathe's captured appearance says "mid-print" while the marker behind that does not ride the save, so the lathe step has to settle it afterwards. Most of what it captures is redundant, since systems that set visuals in `ComponentStartup` re-derive them on load anyway, and **that redundancy is deliberate**: nothing at store time can tell those apart from the map-init-only ones.
 
-The floor under the carrier is a seed at the source, marked in each owning system: a visual derived from persisted state is re-derived on `ComponentStartup` as well, because `MapInitEvent` does not re-fire for an already map-initialized entity. Seed only, never a re-run of the map-init handler, because those handlers also roll randomness and spawn contents. Container-derived visuals are in this class by construction, since the engine raises the container-insert message from exactly one place and a restored container announces nothing.
+The floor under the carrier is a seed at the source, marked in each owning system: a visual derived from persisted state is re-derived on `ComponentStartup` as well, because the engine never raises `MapInitEvent` for an already map-initialized entity. Those 21 seeds predate the map-init transaction below, which now re-runs every map-init handler on retrieve; they stay as harmless doubles. Container-derived visuals are in the carrier's class by construction, since the engine raises the container-insert message from exactly one place and a restored container announces nothing, and map init does not raise it either.
+
+## The map-init transaction
+
+A restored entity arrives marked map-initialized, and the engine never raises `MapInitEvent` for it again (`EntityDeserializer.SetMapInitLifestage` stamps the lifestage and raises nothing). Content uses that one event for two jobs: go-live work that must happen every time an entity enters a world (device-network joins, wire layouts, research links, visuals, gun stats) and one-shot authoring that must happen once in its life (filling lockers, rolling randoms, resetting counts to capacity). Skipping the event lost the first job; re-raising it blindly repeats the second.
+
+The retrieve raises it anyway, inside a transaction (`DrydockFidelitySystem.RefireMapInitSliced`, knob `triad.drydock.mapinit_refire`):
+
+1. **Snapshot** every persisted field of every entity below the grid: each `[DataField]` the serializer writes, so `readOnly` fields are left to map init. Strings and value types are kept boxed, everything else is deep-copied by the serialization manager, and a type it hands back by reference is kept as that reference.
+2. **Raise** `MapInitEvent` parent-first over the transform tree, on the frozen ship, right after the strip.
+3. **Reconcile.** Every persisted field that changed is put back, every entity that appeared is deleted, and every entity or component that vanished is reported.
+
+The rule behind it: **the document is the authority for exactly what the document contains.** Everything else (runtime fields, system registries, appearance, `readOnly` fields) belongs to map init to rebuild. Every handler runs unmodified, including handlers merged in later that nobody has read.
+
+| Knob value | What a retrieve does |
+|---|---|
+| `revert` (default) | raises map init and undoes its persisted writes and spawns |
+| `report` | raises map init and only reports; the damage lands on the ship, for a soak |
+| `off` | leaves map init unraised; the seven named sweeps it gates run instead |
+
+> **Important:** a "changed" verdict is never taken from one comparison. A type's own `Equals` can be wrong (`ReagentQuantity.Equals` compares quantities with `!=`, so an unchanged value is unequal to itself), and `DataFieldEquals` compares nested non-definition elements by reference. Every "differs" gets a second opinion: both values rendered to YAML with entity references written as live ids.
+
+### What the transaction cannot undo
+
+A deletion, and anything a handler logs or plays while it runs. Those are fixed in the handler, and the transaction's report names them, logged at Warning whenever anything leaked. The guard in every case so far is "already holds something": `StorageFill`, `ContainerFill`, `EntityTableContainerFill`, `PoweredLight`'s starting bulb, `Bin`, and the fission reactor's prefab, which empties its part storage.
+
+Two known leaks have no fix yet:
+
+- **A visual drawn from a rolled value.** A handler that rolls a persisted value usually sets its visual in the same call, so the field goes back and the visual keeps the roll: six toilets on the roster show the seat up over a seat stored down. Cosmetic, and it corrects itself on the next change of that state.
+- **Authoring the document never carried.** An entity whose document never held a component's authored state, such as a legacy import whose artifact prototype was renamed by the xenoarchaeology migration, has that authoring reverted on every retrieve. It shows up as the same Changed and Appeared lines each time.
+
+### Legacy imports
+
+The old ship save stripped the per-entity `mapInit` flag, so the loader map-initialized a whole import unguarded and read every offset-serialized time as zero. The import's load-side scrub now stamps `mapInit: true` on every format-7 entity that lacks it (`ShipSaveYamlSanitizer.StampMapInitialized`), and an imported hull gets its runtime state from the same transaction on retrieve.
 
 ## The rename landmine
 
@@ -153,6 +186,7 @@ Captured state is keyed by strings of the form component name, separator, field 
 | Sidecars ride the entity, not a side table | Removes identity correlation entirely, which is the part that usually breaks |
 | The abort snapshot is held in memory, not re-read from a blob | The failure being guarded against is exactly a serialization failure |
 | The reserved type key in the generic sidecar is renamed before anything is stored | It is written into persisted data; renaming after ships exist breaks restore for all of them |
+| Map init is re-raised on retrieve and its persisted writes and spawns are undone | The only mechanism that covers map-init handlers nobody has read; its failures (a deletion, a logged error) are loud and name their handler |
 
 **Open.**
 
@@ -167,6 +201,14 @@ Captured state is keyed by strings of the form component name, separator, field 
 
 **A hand-maintained list of known-unserializable fields.** This is the mechanism the current system already uses in both of its layers, and the measurement that kills it is on that system: the keep-marker is carried by 544 prototypes and the contraband marker by 469, every entry hand-applied, with a missing entry producing silent deletion rather than an error. A list that must be complete over a content tree that keeps growing is never complete.
 
+**Replaying map-init work by hand, one system at a time.** The retrieve's named sweeps and the 21 `ComponentStartup` seeds were this. A 2026-09-14 static read of all 306 server and shared map-init handlers (unmeasured, classified by reading each body) found about 210 that can be aboard a stored ship, about 11 whose go-live work nothing replayed (a chemical gun reading zero shots, reactor and turbine monitors with no linked machine), and no detector for the next one: every new handler was a latent bug until a play test found it.
+
+**Re-raising map init without undoing it.** The same static read found about 70 handlers that author state on a second run: every vending machine restocking on top of its stock, magazine guns refilling, lockers filling again, artifact durability dropping each retrieve, action entities leaking. Guarding each one in place meant a guard in most of the busiest upstream systems.
+
+**Putting appearance back along with the fields.** Tried 2026-09-14 to close the rolled-visual leak, on the grounds that the appearance sidecar rides the document. It fixed the six toilets and stranded stale visuals on about two hundred other entities, because systems set a visual only when its state changes: a visual the fire updated correctly and the revert put back never gets corrected. Standalone roster sweeps, entities showing the drift, with map init off / fields reverted / fields and appearance reverted: vents 72 / 54 / 124, scrubbers 69 / 50 / 116, cell lights 22 / 18 / 43, vending machines 16 / 9 / 28. The appearance before the fire is not the document's either; load-time seeds and startup events have already written to it.
+
+**Writing the document pre-init so the engine map-initializes it.** `TimeOffsetSerializer` reads a pre-init entity's offset as zero and discards the stored number, so every re-based time aboard would come back at zero.
+
 **Capturing everything the probe rejects.** Rejected because most of what fails the probe is round-scoped or derived state that regenerates correctly on its own, and persisting it would carry stale derived values across a round boundary. Some of it is not even meaningfully persistable: a type handle, a boxed object, a delegate, a native handle. Those return nothing from the capture attempt and are stripped rather than persisted as garbage.
 
 ## Verification status
@@ -178,6 +220,8 @@ Captured state is keyed by strings of the form component name, separator, field 
 **Measured, on this fork, 2026-08-25 against `feat/triad-drydock-system` with the audit test landed.** The audit ran against this fork's full component registry at engine 287: 65 static candidates, 16 empirically confirmed unserializable leaf types, enumerated in the audit findings section above. The manifest prediction inverted in one place: vending entries gained `[DataDefinition]` upstream and no longer need capture, while `MarketData` and `LatheRecipeBatch` were confirmed. The two-door exception drift in the engine's write dispatch was found by this run's failed control (zero confirmed against a known-nonzero expectation) and is recorded in the probe section.
 
 **Measured, on this fork, 2026-08-26 against `feat/triad-drydock-system` @ `1e6a21a535`.** The audit is now a gate. Its expected list matches the sixteen confirmed types exactly on a clean run, and both failure directions were exercised by corrupting that list: an unclassified type fails with its field site named, and a type that starts serializing natively fails as a stale entry. The two stage controls pass, so neither the static predictor nor the empirical probe is silently broken.
+
+**Measured 2026-09-14 against `feat/triad-drydock-system` @ `82337345c1`.** The roster sweep (`DrydockRosterSweepTest`, 111 hulls, run standalone) with the transaction reverting: about 119,500 entities fired, 4,365 persisted writes reverted, 265 spawned entities deleted, and zero vanished entities, removed components, handler exceptions, revert failures or logged errors. The same sweep with the knob `off` is the control. Against it the transaction cut drift that tracks live operation (entities drifting, off / on: vents 72 / 54, scrubbers 69 / 50, alert displays 21 / 12, vending machines 16 / 9, lights 8 / 1) and removed the device-network address drift. It added six kinds: the toilet seats in the known leak, an AI core now drawn empty after the store emptied it, a telephone visual key, a jukebox visual, a mini gravity generator's `PowerChargeComponent.Active` coming up and an FTL drive's uranium radiating. The last two read as go-live work that never ran with the knob off; that reading is unverified in play. `DrydockMapInitRefireTest` holds the golden corpus to its manifests with the transaction reverting and prints its report; the phase costs 83 ms on a 382-entity hull and 331 ms on a 2,319-entity hull, plus a one-off warm-up on a server's first retrieve. The whole drydock suite passed with the transaction as the default (139 tests, 173 transactions, none leaked).
 
 **Measured 2026-09-08, answering the "open, not yet examined" cost question.** The probe walk on a large grid was not negligible, it was most of the store. The per-type cache existed for serializability verdicts but the *field enumeration* was rebuilt per component per entity: an uncached generator building two reflection arrays and asking for an attribute per member, roughly 103,000 rebuilds over 500,000 member visits on a 3,500-entity capital hull. Memoizing it per type took capture on that hull from 2,994 ms to 857 ms, and to 120 ms on the next hull with the cache warm. Empty collections are cached separately, since an empty collection writes fine whatever its element type and so proves nothing about a populated one; that half is worth only tens of milliseconds. The measurement came from `DrydockPhaseTimer`, which times both pipelines by phase.
 
