@@ -344,7 +344,7 @@ That answers **added** and **removed** exactly, per container, which is where lo
 1. Answered 2026-08-25: indefinitely, hull-scoped, deleted with the ship record.
 2. What does the recursive manifest walk actually record per entity: prototype id alone, or enough to answer "changed" as well as "added" and "removed"?
 3. Answered 2026-09-13: a refusal in the pressing player's chat, "no saved copy of that ship would load" or, when drift is the cause, "that ship references content that no longer exists", with a timeline row an admin reads.
-4. What does tier 2 do with an entity whose prototype is gone and has no migration mapping: substitute something, or drop it and tell the owner what was lost? Dropping with a manifest record is the honest lean, but it has not been decided.
+4. Answered 2026-09-14: drop it and record the loss. An entity whose prototype is gone and has no migration mapping is never substituted, because a substitute is a guess the owner cannot audit and it would put an entity on the hull that was never there. Tier 2 writes what it dropped into the manifest and a timeline row, the same shape a `StateSkipped` row already takes, so the owner can be told what was lost and an admin can read it back.
 
 Two earlier questions are answered by the ladder: the drift verdict no longer distinguishes an added prototype because the per-ship fingerprint never saw additions in the first place, and re-baking is now the design rather than an aspiration.
 
