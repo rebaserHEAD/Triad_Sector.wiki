@@ -20,7 +20,7 @@ Rows are in page order.
 |---|---|---|---|
 | Console radar performance | No | n/a | Capture a profiling baseline |
 | NPC and tiered HTN AI rewrite | No | n/a | Finish the three remaining Phase 0 fixes |
-| Engine physics modernization | Possibly lost | n/a | Find `physics/p4-broadphase-v3` on another machine |
+| Engine physics modernization | Private engine fork (`experimental`) | n/a | Decide the grid speed cap |
 | SuitSensorSystem cost | No | n/a | Cache the per-grid matrix inverse |
 | Radiator overhaul | `feat/radiator-overhaul` | 56 behind | Visual check, then draft the PR |
 | ShitMed Classic tier 1 | `feat/shitmed-classic-tier1` | 589 behind | Rebase, then the three deferred items |
@@ -60,27 +60,25 @@ The full design is already on this wiki: [NPC and Drone AI Rewrite Design](NPC-a
 
 ## Engine physics modernization
 
-Prod profiling identified `PhysicsSystem` as the single largest tick cost. An engine-side modernization was implemented and measured across several phases on a private RobustToolbox fork, then shelved.
+Prod profiling identified `PhysicsSystem` as the single largest tick cost, and a 2026-09-25 speed study found that fast grids pass through each other. Both are engine problems. They are tracked as one plan, "Engine physics modernization", in a private design repository, and the engine work lives on a private RobustToolbox fork. Nothing is built on Triad's side. Verified 2026-09-25 against prod Prometheus (24 h averages), a headless integration rig on engine 289.0.2, and the engine fork's `experimental` branch.
 
-**Why it matters.** This is the durable finding and it outlives the code. SS14's physics tick cost is dominated by per-moving-body ECS write-back, meaning transform `SetLocalPositionRotation` driving a broadphase proxy reinsert, plus broadphase tree churn. It is **not** dominated by constraint solving. That is a structural consequence of SS14 being top-down with no gravity or stacking, ECS-networked, and sparse: a ship is one dynamic body, projectiles are non-solid, interiors are anchored and static, and settled objects sleep. Box2D-v3-style solver optimizations therefore target the wrong half of the frame.
+**Why it matters.**
 
-The one measured positive result was a parallel broadphase rebuild, worth roughly 16 percent on distributed-tree loads.
+- **Cost.** `PhysicsSystem` spent 54 ms of CPU per second against a 251 ms/s game loop, and `MoverController` alone was 22 ms/s of that. Physics controllers run once per substep, so twice per tick at `net.tickrate` 30 with `physics.target_minimum_tickrate` 60.
+- **Correctness.** There is no continuous collision (`SharedPhysicsSystem.Island.cs`, `TODO: SolveTOI`). A grid contact that straddles a 16-tile chunk seam fails at 2 tiles per substep (120 m/s); inside one fixture rectangle it holds to roughly 120 to 420 m/s depending on thickness. Prod logged ten impacts above 120 m/s in 24 h (maximum 268.6 m/s), all player ships into asteroid or wreck debris, and a pass-through logs nothing at all.
 
-**What was ruled out, with measurements.** This is the most valuable part of the arc, because it stops anyone spending weeks re-deriving it:
+**What the measurements settled.**
 
-- **Persistent islands (phase 2c): no-go.** The island build is only 5 to 15 percent of the physics step, roughly 1 to 4 percent of the tick. Even on a 24-ship ram storm the largest contact island is about 7 bodies, and non-lone bodies (~120/tick) are dwarfed by lone ones (~450/tick). SS14 structurally caps contact-island size: a ship is one dynamic body, projectiles are `hard:false`, interiors are anchored, and settled things sleep.
-- **Graph coloring and an SoA/SIMD solver (phase 3): no-go, and it takes the whole solver-side modernization with it.** No realistic SS14 load spends more than about 3 percent of the tick in the constraint solver. A packed crowd of 1500 mobs produces roughly 0 to 1 contacts per tick because mob-mob collision does not feed the solver at all. Only artificial constructs (a 2000-box pile, a 2922-weld lattice) push it to 30 percent, and the game never generates those.
+- **The constraint solver is a real cost in ship melee.** The earlier no-go was measured on mob loads; live NPC ship combat on 2026-06-29 put the solver at 19 to 42 percent of CPU. Graph colouring and a Box2D-v3-style solver are back on the table, but they change predicted physics, so they need upstream to ship default-on.
+- **Persistent islands (phase 2c): no-go.** The island build is 5 to 15 percent of the physics step, and SS14 caps contact-island size: a ship is one dynamic body, projectiles are `hard:false`, interiors are anchored, and settled things sleep.
 - **The simple fat-AABB skip: break-even.** The v3 tree's `InsertLeaf` is already cheap enough that avoiding a reinsert saves about what the skip check costs.
+- **Continuous collision has to follow Box2D v3's design, not 2.4's `SolveTOI`.** The 2.4 version is serial and would give up the multithreaded solver.
 
-The decomposition that explains all of it: the solve bucket is 86 to 97 percent **write-back**, and that write-back is 98 percent the transform move itself, which fires the broadphase proxy reinsert synchronously.
+**What exists.** The private engine fork's `experimental` branch (on 278.0.0) carries opt-in contact events, the determinism golden, allocation wins, a per-phase profiler with a synthetic benchmark gate, a graph-coloured solver, and true single-threaded dispatch. The lean broadphase move path (about 16 percent on distributed-tree loads, branch `physics/p4-broadphase-v3`) is still lost: none of its three commits (`e646ba3fd`, `03720fe12`, `6089a4454`) resolve anywhere checked, most recently 2026-09-25.
 
-**The one measured win.** Phase 4, a lean v3 move path behind a `BroadphaseV3Move` cvar (default off), measured **15 to 16 percent** on distributed-tree loads (2048 movers across 32 maps, stable across repetitions). Single-grid loads are break-even, because one tree cannot parallelize. The win is specifically the parallel per-step rebuild across independent trees, not `EnlargeProxy` versus reinsert.
+**What is left.** Anything that changes predicted physics needs an upstream posture decision first, because upstream does not accept agent-authored code. On Triad's side the cheap guard is a hard speed cap that keeps grid closing speed at or under 120 m/s, which every rig configuration held.
 
-**Warning: that work appears to be lost.** The memory records branch `physics/p4-broadphase-v3` as local-only and never pushed, with three commits: `e646ba3fd` (a real `Box2.EnlargeAabb` top-axis bug fix), `03720fe12` (the move path), and `6089a4454` (the parallel rebuild). As of 2026-08-03 none of those SHAs resolve in the pinned submodule, on `rebaserHEAD/RobustToolbox`, or on `Space-Wizards-Federation/RobustToolbox`. If they still exist, they are on whichever machine authored them. **Check that machine before assuming this needs redoing.**
-
-**What is left.** Recover the branch if it survives anywhere. Then answer the one open question: prod's move-churn has to be spread across many grid trees for the parallel rebuild to pay, and a concentrated firefight on a single station grid would see nothing. That needs a prod-faithful grid-distributed rig or a canary.
-
-**Start here.** Find out whether `physics/p4-broadphase-v3` survives on the other machine. Everything else on this entry is conditional on that answer, and re-deriving the work costs weeks.
+**Start here.** Decide the speed cap. It protects today's game whatever happens to the engine work.
 
 **Note:** the `Box2.EnlargeAabb` top-axis fix is worth salvaging on its own merit regardless of the perf work. It is a genuine maths bug, its only caller is the currently-dead `EnlargeProxy` path, so the fix is behavior-neutral today but wrong-in-waiting for anyone who wires that path up later.
 
