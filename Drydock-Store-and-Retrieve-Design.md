@@ -61,14 +61,14 @@ flowchart TD
 |---|---|---|
 | Admit | authorization, then hazard and organics gates | mutates nothing, so a refusal is free. A mind inside AI apparatus refuses the store rather than being evicted |
 | Evict | moves every living mob off, loose or caged | breaks open containers; refuses if undocked |
-| Claim | stamps the ship id on the grid deed, reserves the id | the stamp precedes serialize so the id rides inside the blob |
+| Claim | stamps the ship id on the grid deed, reserves the id | the stamp precedes serialize so the id rides inside the image |
 | Prepare, reversible | gas and damage sidecars, vessel prototype, strip list, fidelity capture | strip list is held as deep copies so the abort can restore |
 | Prepare, irreversible | empties unoccupied AI cores, undocks, drops transient FTL | cores are deleted immediately, not queued, because serialize runs later in the same tick |
 | Freeze | marks the store in progress | blocks container insertion across the commit await |
-| Serialize | in memory, ignoring external and null-space references | a ship blob must be self-contained |
-| Validate | reloads onto an inert scratch map and diffs | see [Drydock Durability Design](Drydock-Durability-Design) |
-| Seal | SHA-256 over the uncompressed document, then compress | the checksum describes the document, not its packaging |
-| Commit | index upsert, blob insert and revision GC in one transaction | re-checks organics, because the await yielded |
+| Serialize | in memory, ignoring external and null-space references | a ship's image must be self-contained |
+| Validate | reloads onto an inert scratch map and diffs | **retired**, replaced by the image store's read-back gate inside the write transaction; see [Drydock Grid Image Design](Drydock-Grid-Image-Design), "Save" |
+| Seal | SHA-256 over the uncompressed document, then compress | **retired** with the checksum and blob columns; an image is rows, not a checksummed, compressed document |
+| Commit | the image's rows, its revision row and revision GC in one transaction | re-checks organics, because the await yielded |
 | Dispose | despawns the grid | |
 
 **The abort unwinds only to the end of Prepare-reversible**, in a `finally` keyed on a success flag rather than duplicated at each early return. Its order: drop the in-progress marker, strip gas sidecars, strip damage sidecars, restore stripped components, **re-book the station**, restore the fidelity snapshot.
@@ -96,7 +96,7 @@ A round restart mid-store resolves correctly by accident of ordering, and the or
 | Admit | station validity, staging map, registry gate, ownership, one-ship-per-card | all before any await; the retrieve asks the shipyard to stage its map the way a purchase does, because the shipyard builds it on the first purchase of a round and tears it down at round end |
 | Claim | reserves the id with a sentinel, synchronously | gate and claim must not be separated by an await |
 | Fetch | index row, then walks revisions newest to oldest | the durability ladder, see the durability page |
-| Materialize | loads the blob onto the shared staging map; re-checks the dock target | a blob with no shuttle component is scrapped and the ladder continues |
+| Materialize | loads the blob onto the shared staging map; re-checks the dock target | **retired.** Replaced outright by the owned loader's Construction and Start; see [Drydock Grid Image Design](Drydock-Grid-Image-Design), "What the loader keeps of the retrieve's guarantees" |
 | Restore | captured fields, scrubs, charged machines, NPC wake, damage, repair baseline | one synchronous block; see the ordering note below |
 | Rebind | deed first, then console locks, ownership, shuttle record | the deed is what the rest keys off |
 | Present | FTL-docks at the requesting station, then recreates the ship's own station | **cannot fail the retrieve**: no docking config falls back to proximity placement with a log line. The station is recreated only after the dock's move has thawed the ship; see the note below |
@@ -108,6 +108,8 @@ The Restore and Revive groupings from earlier drafts are conceptual, not sequent
 
 **A throw during Restore or Rebind scraps the grid and fails the whole retrieve loudly, without falling back to an older revision.** The ladder only steps on fetch-side faults: a missing blob, a failed decompress, a checksum mismatch, a loadless blob. Once rehydration has begun, a failure propagates, because retrying an older revision after half-applying a newer one is how you get a chimera. The record survives; the player retries.
 
+**Retired.** The image system's load-side failure does fall back, up to twice, and pins nothing: [Drydock Grid Image Design](Drydock-Grid-Image-Design), Decisions, "A load that fails steps the ladder past its revision." An image has no checksum or decompress step; the pre-flight gate and content drift are its fetch-side faults. This paragraph is kept for why the no-chimera rule exists at all, which still holds: `Abandon` deletes what a failed load allocated before the ladder tries the next revision.
+
 **Revive has no store-side partner, and that is the honest shape.** A loaded grid never re-fires map initialization, so everything gated on it has to be re-run by hand on arrival: NPC brains wake (and their stale targets are cleared), charged machines like gravity generators get their activation re-fired because their fields come back already full so the charge loop sees no edge, and the repair baseline is regenerated because it hangs off ship purchase, which a retrieve is not.
 
 Naming Revive as its own phase is what stops the next person adding a map-init-gated feature and wondering why it is inert on retrieved ships.
@@ -118,14 +120,14 @@ Naming Revive as its own phase is what stops the next person adding a map-init-g
 
 ## The map-init boundary
 
-The exact mechanism, verified at engine 287: the blob carries per-entity `mapInit` and `paused` keys, and the deserializer restores those entities straight to the `MapInitialized` lifestage (`RobustToolbox/Robust.Shared/EntitySerialization/EntityDeserializer.cs`, `SetMapInitLifestage`). **`MapInitEvent` never re-fires for a stored ship's entities**, and `ComponentStartup` always does. So the whole question of "what breaks on a retrieved ship" reduces to one census: every map-init subscriber, classified by what its handler's effect is made of.
+The exact mechanism, verified at engine 287: the image carries per-entity `mapInit` and `paused` keys, and the deserializer restores those entities straight to the `MapInitialized` lifestage (`RobustToolbox/Robust.Shared/EntitySerialization/EntityDeserializer.cs`, `SetMapInitLifestage`). **`MapInitEvent` never re-fires for a stored ship's entities**, and `ComponentStartup` always does. So the whole question of "what breaks on a retrieved ship" reduces to one census: every map-init subscriber, classified by what its handler's effect is made of.
 
 That census was taken 2026-08-25: **305 subscriptions across 288 files** (188 server, 114 shared). They fall into four classes.
 
 | Class | What the handler does | On a retrieved ship | Examples |
 |---|---|---|---|
-| One-shot content generation | spawns, fills, randomizes into serialized state | already happened, effect rides the blob; **not re-firing is required**, a re-fire would duplicate or re-roll | spawners, storage and container fills, loadouts, random sprites and names, cut-wire and spray-paint on-init, vending stock |
-| Serialized-field defaulting | resolves or defaults DataFields, guarded by null or zero checks | resolved value rides the blob, no-op either way | frequency resolution, radar signature enable, suit sensor mode |
+| One-shot content generation | spawns, fills, randomizes into serialized state | already happened, effect rides the image; **not re-firing is required**, a re-fire would duplicate or re-roll | spawners, storage and container fills, loadouts, random sprites and names, cut-wire and spray-paint on-init, vending stock |
+| Serialized-field defaulting | resolves or defaults DataFields, guarded by null or zero checks | resolved value rides the image, no-op either way | frequency resolution, radar signature enable, suit sensor mode |
 | Mob and player scoped | actions, body init, traits, AI imprinting | occupants are evicted at store; NPC wake is already a Revive step | actions, body parts, hunger, sleep |
 | **Runtime registration or construction** | builds non-serialized state or registers with a live system | **never happens again; the entity is inert in that dimension** | the Revive list, plus the gaps below |
 

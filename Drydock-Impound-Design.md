@@ -78,7 +78,7 @@ The criterion separating the first two is deliberately small: **a piloting conso
 
 Read it as "could this hull have saved itself", not as "is this a ship". The distinction matters because [Drydock System Design](Drydock-System-Design) locks the opposite-sounding rule on 2026-08-25: with no console surviving a grid split, "a store is still allowed, since a hull that lost its console is still somebody's ship". Both are true at once. A store runs from the **station's** shipyard console against a docked hull, refusing with `shipyard-console-store-not-docked`, so a console-less hull is storable if the owner gets it home. The criterion only ever decides what the sweep does for an owner who did not.
 
-> **Note:** `Destroyed` means the hull is gone, not the data, and its revisions are **not** pruned. The ordinary `triad.drydock.keep_blobs` (3) ladder does not reclaim them, because a player may turn up later with a very good reason to ask for the ship back and the panel's existing `Restore` verb is the answer, documented as "an admin rebuilt a ship judged lost. Always a human decision, never a rule." Retention is indefinite and deliberate: storage is the cheap side of that trade.
+> **Note:** `Destroyed` means the hull is gone, not the data, and its revisions are **not** pruned. The ordinary `triad.drydock.keep_images` (3) ladder does not reclaim them, because a player may turn up later with a very good reason to ask for the ship back and the panel's existing `Restore` verb is the answer, documented as "an admin rebuilt a ship judged lost. Always a human decision, never a rule." Retention is indefinite and deliberate: storage is the cheap side of that trade.
 
 The last row falls out for nothing. If the server dies mid-round the sweep never runs, so the absence of a sweep row is itself the signal, and it is a system failure too.
 
@@ -114,7 +114,7 @@ It reuses the sell confirmation's structure, which already exists as `shipyard-c
 
 `Abandoned` is its own state rather than a flavour of `Destroyed`, because the four verdicts exist so an admin reads a cause instead of inferring one. `Destroyed` says the hull could not have saved itself. `Abandoned` says an intact ship's owner walked away from it on purpose. Those want different answers when somebody asks for it back a month later.
 
-**Nothing expires.** An unredeemed ship keeps its place in the holding area indefinitely, and every state that has revisions keeps them indefinitely, `Abandoned` and `Destroyed` included. Blobs are cheap next to the cost of not having one when a player turns up with a good reason, and the ordinary `triad.drydock.keep_blobs` (3) ladder does not reclaim them.
+**Nothing expires.** An unredeemed ship keeps its place in the holding area indefinitely, and every state that has revisions keeps them indefinitely, `Abandoned` and `Destroyed` included. Images are cheap next to the cost of not having one when a player turns up with a good reason, and the ordinary `triad.drydock.keep_images` (3) ladder does not reclaim them.
 
 **Or an admin releases it.** Two exits on the panel, both for nothing and both into a berth, because an impounded ship holds none and a stored ship must. `Release` (`DrydockStore.TryReleaseImpound`, drawn to the `AdminImpounded` artboard) is one press: the hull's last berth if it is still free and fits, else the smallest free berth that fits, which is the seating rule a store uses; with nothing free it refuses and the ship stays in the lot. `Restore to…` is the same exit with the berth chosen. Either way the timeline row is `ImpoundReleased`, never `Restore`, which is the word for a hull judged lost. `Grant berth` is beside both for an owner with no room. The restore's live-grid guard stops mattering for free, because impound removes the hull before the row ever reads `Impounded`.
 
@@ -159,7 +159,7 @@ For that to hold, the impound fields must **persist through every exit** rather 
 | `Investigating` is retired | Thirteen call sites for a covert freeze the state already provides |
 | The sweep respects `triad.drydock.read_only` | Read-only exists to stop a build we do not trust from writing revisions. Writing twenty of them from that build is worse than losing a round nobody was keeping |
 | Nothing in the holding area expires | An impounded ship holds no berth and costs nobody anything to sit there. A deadline would destroy ships to solve a problem that does not exist |
-| No terminal state ever prunes revisions | A player may ask for a restoration much later with a good reason. A blob is cheap next to not having one |
+| No terminal state ever prunes revisions | A player may ask for a restoration much later with a good reason. An image is cheap next to not having one |
 | Every player decision is reversible by an admin | Retention is what makes it true, and the sale reversal is the existing precedent. The interface still says final |
 | Impound fields persist through every exit | A reversal needs something to restore to, and the timeline needs to keep saying what the ship was taken for |
 | Abandon is an exit, and it pays nothing | It is the answer to "I will not pay the fee", not a sale. Paying for it would make impound a way to cash out a ship you could not reach |
@@ -190,7 +190,7 @@ The `Impound` row is where an impound's numbers survive, because the ship row ke
 
 `DrydockRetrieveResult` gains `Impounded` in place of `Held`, plus `Destroyed` and `Abandoned` **appended at the end**: that enum numbers implicitly and its own `NoStagingMap` comment warns that renumbering silently re-maps every value after it.
 
-**Retention needs no exemption.** Pruning runs only inside `FileRevision` and `TryPromoteRevision`, both of which are triggered by filing a new revision. A terminal ship never files one, so `Sold`, `Destroyed` and `Abandoned` keep whatever blobs they had, frozen, with no policy to write.
+**Retention needs no exemption.** Pruning runs only inside `FileRevision` and `TryPromoteRevision`, both of which are triggered by filing a new revision. A terminal ship never files one, so `Sold`, `Destroyed` and `Abandoned` keep whatever images they had, frozen, with no policy to write.
 
 New cvars alongside the twelve existing `triad.drydock.*`:
 

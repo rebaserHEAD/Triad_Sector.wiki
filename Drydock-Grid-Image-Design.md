@@ -590,7 +590,7 @@ The loader replaces two of the eight retrieve phases on [Drydock Store and Retri
 
 | Guarantee (`What already backs that promise`) | Under the owned loader |
 |---|---|
-| A bad blob is never filed | Left to the store: the read-back gate inside the write transaction replaces the scratch-map reload |
+| A bad image is never filed | Left to the store: the read-back gate inside the write transaction replaces the scratch-map reload |
 | A refused store leaves the ship usable | Left to the store, unchanged |
 | A failed retrieve never destroys the ship | **Kept as is, and the loader must not be the thing that breaks it.** The loader deletes only the copy it built. L6 deletes entities, which are in-engine copies and never rows, and a facet refusal (Verify facets) scraps the copy and leaves the revision and the ship row untouched |
 | Corruption is survivable | **Kept by different means.** A torn write cannot commit, because the read-back gate runs inside the transaction; a bad row fails loudly at load, because the codec throws on a value it cannot read: the copy is scrapped and the ladder takes the next older one (below); keep-N and fork are the way back |
